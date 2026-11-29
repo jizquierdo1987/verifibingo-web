@@ -283,3 +283,34 @@ body.platform-shell {
   background-color: #334155;
   border-color: #475569;
 }
+/* Tablero interactivo (clic directo en bolas) */
+.board-num {
+  width: 30px;
+  height: 30px;
+  font-size: 0.78rem;
+  user-select: none;
+}
+
+.board-num-90 {
+  width: 24px;
+  height: 24px;
+  font-size: 0.7rem;
+  user-select: none;
+}
+
+#vb-master-board.board-clickable .board-num,
+#vb-master-board.board-clickable .board-num-90 {
+  cursor: pointer;
+}
+
+#vb-master-board.board-clickable .board-num:hover,
+#vb-master-board.board-clickable .board-num-90:hover {
+  border-color: var(--brand-emerald);
+  color: var(--text-main);
+  transform: scale(1.14);
+}
+
+#vb-master-board.board-clickable .board-num:active,
+#vb-master-board.board-clickable .board-num-90:active {
+  transform: scale(0.95);
+}

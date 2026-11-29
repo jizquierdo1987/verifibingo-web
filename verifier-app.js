@@ -48,6 +48,7 @@ window.VerifierApp = (function () {
   let winAuditLog = [];
   let currentPage = 1;
   const CARDS_PER_PAGE = 60;
+  let boardClickEnabled = localStorage.getItem('vb_board_click_v1') !== 'false';
   let cloudVault = { settings: { colorHeader: '#2c5282', colorMarker: '#fbd38d' }, packs: [] };
   const sessionId = 'SES-' + Math.random().toString(36).slice(2, 8).toUpperCase();
   let accessLogged = false;
@@ -253,15 +254,22 @@ window.VerifierApp = (function () {
         <div id="vb-game-view" class="row g-4 d-none">
           <div class="col-lg-3">
             <div class="app-card p-3 vb-sticky-sidebar vb-scroll">
-              <div class="d-flex justify-content-between align-items-center mb-3">
+              <div class="d-flex justify-content-between align-items-start gap-2 mb-3">
                 <div>
                   <h5 class="fw-bold mb-0">Controles</h5>
                   <span id="vb-mode-badge" class="badge bg-primary-subtle text-primary">Modo 75 Bolas</span>
                 </div>
-                <button type="button" id="vb-reset-btn" class="btn btn-outline-danger btn-sm">Reiniciar</button>
+                <div class="d-flex gap-1">
+                  <button type="button" id="vb-new-round-btn" class="btn btn-outline-primary btn-sm px-2" title="Limpiar bolas y premios conservando los mismos cartones">
+                    <i class="bi bi-arrow-counterclockwise me-1"></i>Nueva Ronda
+                  </button>
+                  <button type="button" id="vb-reset-btn" class="btn btn-outline-danger btn-sm px-2" title="Volver al inicio para cargar otros cartones">
+                    <i class="bi bi-box-arrow-left"></i>
+                  </button>
+                </div>
               </div>
 
-              <!-- Ingresar / Borrar número -->
+              <!-- Ingresar / Deshacer / Borrar número -->
               <div class="mb-3">
                 <div class="d-flex justify-content-between align-items-center mb-1">
                   <label class="small fw-semibold">Cantar / Corregir</label>
@@ -271,19 +279,33 @@ window.VerifierApp = (function () {
                   <input type="number" id="vb-num-input" class="form-control text-center fw-bold fs-5" placeholder="Nº">
                   <button type="button" id="vb-add-num-btn" class="btn custom-header-bg fw-semibold">Cantado</button>
                 </div>
+                <div class="d-flex gap-2 mb-2">
+                  <button type="button" id="vb-undo-btn" class="btn btn-outline-secondary btn-sm w-100 fw-semibold" disabled>
+                    <i class="bi bi-arrow-90deg-left me-1"></i>Deshacer última
+                  </button>
+                </div>
                 <div class="input-group input-group-sm">
-                  <input type="number" id="vb-del-input" class="form-control text-center" placeholder="Error (vacío = último)">
+                  <input type="number" id="vb-del-input" class="form-control text-center" placeholder="Borrar Nº específico">
                   <button type="button" id="vb-del-num-btn" class="btn btn-outline-danger fw-semibold">Borrar</button>
                 </div>
               </div>
 
-              <!-- Panel Principal -->
+              <!-- Panel Principal (con clic directo) -->
               <div class="border rounded-3 mb-3 overflow-hidden">
-                <button type="button" class="btn btn-sm w-100 d-flex justify-content-between align-items-center bg-subtle-app fw-bold px-3 py-2 rounded-0" data-bs-toggle="collapse" data-bs-target="#vb-board-collapse">
-                  <span>PANEL PRINCIPAL</span><i class="bi bi-chevron-down"></i>
-                </button>
+                <div class="d-flex justify-content-between align-items-center bg-subtle-app px-3 py-2">
+                  <button type="button" class="btn btn-sm p-0 fw-bold text-start flex-grow-1" data-bs-toggle="collapse" data-bs-target="#vb-board-collapse">
+                    PANEL PRINCIPAL
+                  </button>
+                  <div class="form-check form-switch m-0 d-flex align-items-center gap-1" title="Activar o bloquear clic directo sobre las bolitas">
+                    <input class="form-check-input m-0" type="checkbox" id="vb-board-click-toggle" ${boardClickEnabled ? 'checked' : ''} style="cursor:pointer;">
+                    <label class="form-check-label text-muted-app" for="vb-board-click-toggle" style="font-size:0.7rem;cursor:pointer;">Clic</label>
+                  </div>
+                </div>
                 <div id="vb-board-collapse" class="collapse show p-2">
                   <div id="vb-master-board"></div>
+                  <div id="vb-board-hint" class="text-center text-muted-app mt-1" style="font-size:0.68rem;">
+                    Toca una bola para cantarla (o desmarcarla)
+                  </div>
                 </div>
               </div>
 
@@ -522,17 +544,65 @@ window.VerifierApp = (function () {
     document.getElementById('vb-start-btn').addEventListener('click', startGame);
   }
 
+  function updateBoardClickUI() {
+    const board = document.getElementById('vb-master-board');
+    const hint = document.getElementById('vb-board-hint');
+    if (board) board.classList.toggle('board-clickable', boardClickEnabled);
+    if (hint) {
+      hint.textContent = boardClickEnabled
+        ? 'Toca una bola para cantarla (o desmarcarla)'
+        : 'Tablero bloqueado (solo lectura)';
+    }
+  }
+
+  function updateUndoButton() {
+    const btn = document.getElementById('vb-undo-btn');
+    if (!btn) return;
+    if (!calledNumbersOrder.length) {
+      btn.disabled = true;
+      btn.innerHTML = '<i class="bi bi-arrow-90deg-left me-1"></i>Deshacer última';
+    } else {
+      const last = calledNumbersOrder[calledNumbersOrder.length - 1];
+      btn.disabled = false;
+      btn.innerHTML = `<i class="bi bi-arrow-90deg-left me-1"></i>Deshacer bola <strong>${last}</strong>`;
+    }
+  }
+
   function bindGameEvents() {
     document.getElementById('vb-add-num-btn').addEventListener('click', handleAddNumber);
     document.getElementById('vb-num-input').addEventListener('keypress', (e) => { if (e.key === 'Enter') handleAddNumber(); });
+    document.getElementById('vb-undo-btn').addEventListener('click', handleUndoLast);
     document.getElementById('vb-del-num-btn').addEventListener('click', handleDeleteNumber);
+    document.getElementById('vb-new-round-btn').addEventListener('click', handleNewRound);
+
+    document.getElementById('vb-board-click-toggle').addEventListener('change', (e) => {
+      boardClickEnabled = e.target.checked;
+      localStorage.setItem('vb_board_click_v1', String(boardClickEnabled));
+      updateBoardClickUI();
+    });
+
+    // Clic directo sobre las bolas del Panel Principal
+    document.getElementById('vb-master-board').addEventListener('click', (e) => {
+      if (!boardClickEnabled) return;
+      const cell = e.target.closest('.board-num, .board-num-90');
+      if (!cell || !cell.dataset.num) return;
+      const num = parseInt(cell.dataset.num, 10);
+      if (isNaN(num)) return;
+      if (calledNumbers.has(num)) {
+        removeNumber(num, false);
+      } else {
+        callNumber(num);
+      }
+    });
+
     document.getElementById('vb-reset-btn').addEventListener('click', () => {
-      if (!confirm('¿Reiniciar la partida y volver a la pantalla inicial?')) return;
+      if (!confirm('¿Salir de la partida y volver a la pantalla inicial para cargar otros cartones?')) return;
       document.getElementById('vb-game-view').classList.add('d-none');
       document.getElementById('vb-setup-view').classList.remove('d-none');
       clearInput();
       clearGameState();
     });
+
     document.getElementById('vb-restore-patterns').addEventListener('click', () => {
       if (!confirm('¿Restaurar los patrones originales de esta modalidad?')) return;
       patterns = cloneDefaults(bingoMode);
@@ -541,6 +611,7 @@ window.VerifierApp = (function () {
       renderPatternCheckboxes();
       recalculateWins();
     });
+
     document.getElementById('vb-new-pattern-btn').addEventListener('click', () => openPatternModal(null));
     document.getElementById('vb-download-txt').addEventListener('click', downloadAuditTxt);
     document.getElementById('vb-search-card').addEventListener('input', () => { currentPage = 1; renderAllCards(); });
@@ -811,6 +882,40 @@ window.VerifierApp = (function () {
     sendTelemetry('INICIO_JUEGO', `Evento: ${currentEventName} | Modo: ${bingoMode}B | Cartones: ${bingoCards.length}`);
   }
 
+  function handleNewRound() {
+    if (!calledNumbersOrder.length) {
+      return window.APP.toast('El tablero ya está limpio para iniciar la ronda.', 'info');
+    }
+    if (!confirm('¿Iniciar una nueva ronda? Se limpiarán las bolas cantadas y premios, conservando tus cartones y patrones actuales.')) return;
+
+    calledNumbers = new Set();
+    calledNumbersOrder = [];
+    alertedWins = new Set();
+    winAuditLog = [];
+    currentPage = 1;
+
+    const rMax = bingoMode === '90' ? 3 : 5;
+    const cMax = bingoMode === '90' ? 9 : 5;
+    bingoCards.forEach(card => {
+      card.marked = Array.from({ length: rMax }, () => Array(cMax).fill(false));
+      if (bingoMode === '75') card.marked[2][2] = true;
+      card.wonPatterns = new Set();
+    });
+
+    const fw = document.getElementById('vb-filter-winners');
+    if (fw) fw.checked = false;
+
+    const maxBalls = bingoMode === '90' ? 90 : 75;
+    document.getElementById('vb-drawn-counter').textContent = `0/${maxBalls}`;
+    refreshMasterBoard();
+    renderHistory();
+    updateUndoButton();
+    recalculateWins(true);
+    saveGameState();
+    window.APP.toast('Nueva ronda lista con los mismos cartones.', 'success');
+    sendTelemetry('NUEVA_RONDA', `Evento: ${currentEventName} | Modo: ${bingoMode}B | Cartones: ${bingoCards.length}`);
+  }
+
   function enterGameView() {
     const maxBalls = bingoMode === '90' ? 90 : 75;
     document.getElementById('vb-drawn-counter').textContent = `${calledNumbers.size}/${maxBalls}`;
@@ -818,9 +923,11 @@ window.VerifierApp = (function () {
     document.getElementById('vb-mode-badge').textContent = bingoMode === '90' ? 'Modo 90 Bolas (3×9)' : 'Modo 75 Bolas (5×5)';
 
     initMasterBoard();
+    updateBoardClickUI();
     refreshMasterBoard();
     renderPatternCheckboxes();
     renderHistory();
+    updateUndoButton();
     recalculateWins(true);
 
     document.getElementById('vb-setup-view').classList.add('d-none');
@@ -862,7 +969,7 @@ window.VerifierApp = (function () {
     if (bingoMode === '90') {
       board.className = 'master-board-grid-90';
       for (let n = 1; n <= 90; n++) {
-        board.insertAdjacentHTML('beforeend', `<div class="board-num-90" id="vb-bnum-${n}">${n}</div>`);
+        board.insertAdjacentHTML('beforeend', `<div class="board-num-90" id="vb-bnum-${n}" data-num="${n}">${n}</div>`);
       }
     } else {
       board.className = 'master-board-grid-75';
@@ -870,12 +977,13 @@ window.VerifierApp = (function () {
         let col = `<div><div class="board-letter">${letter}</div>`;
         for (let j = 1; j <= 15; j++) {
           const n = i * 15 + j;
-          col += `<div class="board-num" id="vb-bnum-${n}">${n}</div>`;
+          col += `<div class="board-num" id="vb-bnum-${n}" data-num="${n}">${n}</div>`;
         }
         col += '</div>';
         board.insertAdjacentHTML('beforeend', col);
       });
     }
+    updateBoardClickUI();
   }
 
   function refreshMasterBoard() {
@@ -1113,26 +1221,21 @@ window.VerifierApp = (function () {
     }).join('');
 
     box.querySelectorAll('.ball-pill').forEach(el => {
-      el.addEventListener('dblclick', () => removeNumber(parseInt(el.dataset.num, 10)));
+      el.addEventListener('dblclick', () => removeNumber(parseInt(el.dataset.num, 10), false));
     });
   }
 
-  function handleAddNumber() {
-    const inp = document.getElementById('vb-num-input');
+  function callNumber(num) {
     const maxBalls = bingoMode === '90' ? 90 : 75;
-    const num = parseInt(inp.value, 10);
     if (isNaN(num) || num < 1 || num > maxBalls) {
-      inp.value = '';
       return window.APP.toast(`Ingresa un número del 1 al ${maxBalls}.`, 'warning');
     }
     if (calledNumbers.has(num)) {
-      inp.value = '';
       return window.APP.toast(`El número ${num} ya fue cantado.`, 'warning');
     }
 
     calledNumbers.add(num);
     calledNumbersOrder.push(num);
-    inp.value = '';
     document.getElementById('vb-drawn-counter').textContent = `${calledNumbers.size}/${maxBalls}`;
 
     const rMax = bingoMode === '90' ? 3 : 5;
@@ -1147,8 +1250,23 @@ window.VerifierApp = (function () {
 
     refreshMasterBoard();
     renderHistory();
+    updateUndoButton();
     recalculateWins();
+  }
+
+  function handleAddNumber() {
+    const inp = document.getElementById('vb-num-input');
+    const num = parseInt(inp.value, 10);
+    inp.value = '';
+    callNumber(num);
     inp.focus();
+  }
+
+  function handleUndoLast() {
+    if (!calledNumbersOrder.length) return;
+    const last = calledNumbersOrder[calledNumbersOrder.length - 1];
+    removeNumber(last, true);
+    window.APP.toast(`Bola ${last} deshecha.`, 'info');
   }
 
   function handleDeleteNumber() {
@@ -1157,14 +1275,14 @@ window.VerifierApp = (function () {
     inp.value = '';
     if (isNaN(num)) {
       if (!calledNumbersOrder.length) return window.APP.toast('No hay números para borrar.', 'info');
-      return removeNumber(calledNumbersOrder[calledNumbersOrder.length - 1]);
+      return handleUndoLast();
     }
-    removeNumber(num);
+    removeNumber(num, false);
   }
 
-  function removeNumber(num) {
+  function removeNumber(num, skipConfirm) {
     if (!calledNumbers.has(num)) return window.APP.toast(`El número ${num} no ha sido cantado.`, 'warning');
-    if (!confirm(`¿Eliminar el número ${num} del historial?`)) return;
+    if (!skipConfirm && !confirm(`¿Desmarcar y eliminar el número ${num} del historial?`)) return;
 
     const histWins = bingoCards.map(c => Array.from(c.wonPatterns));
     calledNumbers.delete(num);
@@ -1188,6 +1306,7 @@ window.VerifierApp = (function () {
     document.getElementById('vb-drawn-counter').textContent = `${calledNumbers.size}/${maxBalls}`;
     refreshMasterBoard();
     renderHistory();
+    updateUndoButton();
     recalculateWins(true, histWins);
     winAuditLog = winAuditLog.filter(entry => alertedWins.has(entry.winKey));
     saveGameState();
