@@ -1232,17 +1232,63 @@ window.VerifierApp = (function () {
 
   function announceWinners(wins) {
     const grouped = {};
+    const wonPatternsMap = new Map();
+
     wins.forEach(w => {
       if (!grouped[w.card.id]) grouped[w.card.id] = [];
       grouped[w.card.id].push(w.pattern.name);
+      if (w.pattern && w.pattern.id) {
+        wonPatternsMap.set(w.pattern.id, w.pattern.name);
+      }
     });
-    const html = Object.keys(grouped).map(cid => `
+
+    const cardsHtml = Object.keys(grouped).map(cid => `
       <div class="p-3 rounded-3 bg-success-subtle border border-success mb-2">
         <div class="fw-bold fs-5 text-success">🎉 Cartón ${window.API.esc(cid)}</div>
         <div class="small fw-semibold">${grouped[cid].map(window.API.esc).join(' • ')}</div>
       </div>
     `).join('');
-    window.APP.showModal('¡BINGO!', html, [{ label: 'Continuar', cls: 'btn-emerald', dismiss: true }]);
+
+    const patternChecksHtml = Array.from(wonPatternsMap.entries()).map(([pid, pname]) => `
+      <label class="form-check-label d-flex align-items-center gap-2 py-1 small" style="cursor:pointer;">
+        <input type="checkbox" class="form-check-input mt-0 vb-uncheck-win-pat" value="${window.API.esc(pid)}" checked>
+        <span>Desactivar jugada <strong>${window.API.esc(pname)}</strong></span>
+      </label>
+    `).join('');
+
+    const html = `
+      ${cardsHtml}
+      <div class="mt-3 p-3 rounded-3 bg-subtle-app border">
+        <div class="small fw-bold mb-1">¿Desmarcar figuras que ya salieron ganadoras?</div>
+        <div class="text-muted-app mb-2" style="font-size:0.75rem;">
+          Los premios ganados se mantienen en el cartón y en el acta TXT, pero dejarán de verificarse para el resto de la ronda.
+        </div>
+        ${patternChecksHtml}
+      </div>
+    `;
+
+    window.APP.showModal('¡BINGO!', html, [
+      { label: 'Mantener activas', cls: 'btn-outline-secondary', dismiss: true },
+      {
+        label: 'Desmarcar y continuar',
+        cls: 'btn-emerald fw-bold',
+        onClick: (close) => {
+          const toDisable = Array.from(document.querySelectorAll('.vb-uncheck-win-pat:checked')).map(cb => cb.value);
+          if (toDisable.length) {
+            activePatterns = activePatterns.filter(pk => !toDisable.includes(pk));
+            savePatterns();
+            renderPatternCheckboxes();
+            renderActivePatternsBar();
+            recalculateWins(true);
+            window.APP.toast(
+              toDisable.length === 1 ? 'Jugada ganadora desmarcada.' : `${toDisable.length} jugadas ganadoras desmarcadas.`,
+              'info'
+            );
+          }
+          close();
+        }
+      }
+    ]);
   }
 
   function renderWinnersList() {
