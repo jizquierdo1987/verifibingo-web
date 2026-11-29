@@ -48,10 +48,52 @@ window.VerifierApp = (function () {
   let winAuditLog = [];
   let currentPage = 1;
   const CARDS_PER_PAGE = 60;
+
   let boardClickEnabled = localStorage.getItem('vb_board_click_v1') !== 'false';
+  let sortClosestEnabled = localStorage.getItem('vb_sort_closest_v1') !== 'false';
+  let soundEnabled = localStorage.getItem('vb_sound_v1') !== 'false';
+  let audioCtx = null;
+
   let cloudVault = { settings: { colorHeader: '#2c5282', colorMarker: '#fbd38d' }, packs: [] };
   const sessionId = 'SES-' + Math.random().toString(36).slice(2, 8).toUpperCase();
   let accessLogged = false;
+
+  // --- AUDIO SINTÉTICO (WEB AUDIO API) ---
+  function playTone(type) {
+    if (!soundEnabled) return;
+    try {
+      const AudioContextCls = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextCls) return;
+      if (!audioCtx) audioCtx = new AudioContextCls();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+
+      const now = audioCtx.currentTime;
+      const playNote = (freq, start, dur, vol, wave) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = wave || 'sine';
+        osc.frequency.setValueAtTime(freq, start);
+        gain.gain.setValueAtTime(vol, start);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + dur);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(start);
+        osc.stop(start + dur);
+      };
+
+      if (type === 'tick') {
+        playNote(580, now, 0.08, 0.07, 'triangle');
+      } else if (type === 'almost') {
+        playNote(740, now, 0.12, 0.09, 'sine');
+        playNote(987, now + 0.11, 0.16, 0.09, 'sine');
+      } else if (type === 'bingo') {
+        playNote(523.25, now, 0.14, 0.12, 'triangle');
+        playNote(659.25, now + 0.12, 0.14, 0.12, 'triangle');
+        playNote(783.99, now + 0.24, 0.16, 0.12, 'triangle');
+        playNote(1046.5, now + 0.38, 0.35, 0.14, 'triangle');
+      }
+    } catch (e) {}
+  }
 
   function cloneDefaults(mode) {
     const src = mode === '90' ? defaultPatterns90 : defaultPatterns75;
@@ -254,14 +296,14 @@ window.VerifierApp = (function () {
         <div id="vb-game-view" class="row g-4 d-none">
           <div class="col-lg-3">
             <div class="app-card p-3 vb-sticky-sidebar vb-scroll">
-              <div class="d-flex justify-content-between align-items-start gap-2 mb-3">
+              <div class="d-flex justify-content-between align-items-center gap-1 mb-3">
                 <div>
                   <h5 class="fw-bold mb-0">Controles</h5>
                   <span id="vb-mode-badge" class="badge bg-primary-subtle text-primary">Modo 75 Bolas</span>
                 </div>
-                <div class="d-flex gap-1">
-                  <button type="button" id="vb-new-round-btn" class="btn btn-outline-primary btn-sm px-2" title="Limpiar bolas y premios conservando los mismos cartones">
-                    <i class="bi bi-arrow-counterclockwise me-1"></i>Nueva Ronda
+                <div class="d-flex gap-1 flex-shrink-0">
+                  <button type="button" id="vb-new-round-btn" class="btn btn-outline-primary btn-sm px-2 text-nowrap" title="Limpiar bolas y premios conservando los mismos cartones">
+                    <i class="bi bi-arrow-counterclockwise me-1"></i>Ronda
                   </button>
                   <button type="button" id="vb-reset-btn" class="btn btn-outline-danger btn-sm px-2" title="Volver al inicio para cargar otros cartones">
                     <i class="bi bi-box-arrow-left"></i>
@@ -345,10 +387,23 @@ window.VerifierApp = (function () {
                   <span class="small text-muted-app fw-semibold text-uppercase flex-shrink-0">Historial:</span>
                   <div id="vb-history" class="d-flex align-items-center gap-2"></div>
                 </div>
+                <button type="button" id="vb-sound-btn" class="btn btn-outline-secondary btn-sm flex-shrink-0" title="Activar o silenciar alertas sonoras">
+                  <i id="vb-sound-icon" class="bi ${soundEnabled ? 'bi-volume-up-fill text-emerald' : 'bi-volume-mute-fill'}"></i>
+                </button>
               </div>
-              <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pt-2 border-top small">
+
+              <!-- Chips de jugadas activas siempre visibles -->
+              <div class="d-flex align-items-center gap-1 overflow-auto vb-scroll pb-2 mb-2 border-bottom">
+                <span class="text-muted-app fw-semibold text-uppercase me-1 flex-shrink-0" style="font-size:0.68rem;">Jugando:</span>
+                <div id="vb-active-patterns-bar" class="d-flex align-items-center gap-1"></div>
+              </div>
+
+              <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 small">
                 <div class="d-flex flex-wrap align-items-center gap-2">
-                  <input type="text" id="vb-search-card" class="form-control form-control-sm" style="width: 220px;" placeholder="🔍 Buscar cartón o serie...">
+                  <input type="text" id="vb-search-card" class="form-control form-control-sm" style="width: 200px;" placeholder="🔍 Buscar cartón o serie...">
+                  <label class="form-check-label d-flex align-items-center gap-1 px-2 py-1 rounded bg-subtle-app border fw-semibold" style="cursor:pointer;" title="Sube primero los ganadores y los cartones a punto de ganar">
+                    <input type="checkbox" id="vb-sort-closest" class="form-check-input mt-0" ${sortClosestEnabled ? 'checked' : ''}> Más cercanos 🔥
+                  </label>
                   <label class="form-check-label d-flex align-items-center gap-1 px-2 py-1 rounded bg-success-subtle text-success fw-semibold" style="cursor:pointer;">
                     <input type="checkbox" id="vb-filter-winners" class="form-check-input mt-0"> Solo Ganadores 🏆
                   </label>
@@ -486,6 +541,7 @@ window.VerifierApp = (function () {
     }
     loadPatterns();
     renderPatternCheckboxes();
+    renderActivePatternsBar();
   }
 
   function clearInput() {
@@ -568,6 +624,17 @@ window.VerifierApp = (function () {
     }
   }
 
+  function renderActivePatternsBar() {
+    const bar = document.getElementById('vb-active-patterns-bar');
+    if (!bar) return;
+    const activeObjs = activePatterns.map(k => patterns[k]).filter(Boolean);
+    if (!activeObjs.length) {
+      bar.innerHTML = '<span class="text-warning small fw-semibold">Ninguna jugada seleccionada</span>';
+      return;
+    }
+    bar.innerHTML = activeObjs.map(p => `<span class="vb-active-pat-chip">${window.API.esc(p.name)}${p.isSpecial ? ' (ESP)' : ''}</span>`).join('');
+  }
+
   function bindGameEvents() {
     document.getElementById('vb-add-num-btn').addEventListener('click', handleAddNumber);
     document.getElementById('vb-num-input').addEventListener('keypress', (e) => { if (e.key === 'Enter') handleAddNumber(); });
@@ -575,13 +642,27 @@ window.VerifierApp = (function () {
     document.getElementById('vb-del-num-btn').addEventListener('click', handleDeleteNumber);
     document.getElementById('vb-new-round-btn').addEventListener('click', handleNewRound);
 
+    document.getElementById('vb-sound-btn').addEventListener('click', () => {
+      soundEnabled = !soundEnabled;
+      localStorage.setItem('vb_sound_v1', String(soundEnabled));
+      const icon = document.getElementById('vb-sound-icon');
+      if (icon) icon.className = soundEnabled ? 'bi bi-volume-up-fill text-emerald' : 'bi bi-volume-mute-fill';
+      if (soundEnabled) playTone('tick');
+    });
+
     document.getElementById('vb-board-click-toggle').addEventListener('change', (e) => {
       boardClickEnabled = e.target.checked;
       localStorage.setItem('vb_board_click_v1', String(boardClickEnabled));
       updateBoardClickUI();
     });
 
-    // Clic directo sobre las bolas del Panel Principal
+    document.getElementById('vb-sort-closest').addEventListener('change', (e) => {
+      sortClosestEnabled = e.target.checked;
+      localStorage.setItem('vb_sort_closest_v1', String(sortClosestEnabled));
+      currentPage = 1;
+      renderAllCards();
+    });
+
     document.getElementById('vb-master-board').addEventListener('click', (e) => {
       if (!boardClickEnabled) return;
       const cell = e.target.closest('.board-num, .board-num-90');
@@ -609,6 +690,7 @@ window.VerifierApp = (function () {
       activePatterns = bingoMode === '90' ? ['90-1-linea', '90-bingo'] : ['carton-lleno'];
       savePatterns();
       renderPatternCheckboxes();
+      renderActivePatternsBar();
       recalculateWins();
     });
 
@@ -851,6 +933,61 @@ window.VerifierApp = (function () {
     document.getElementById('vb-card-input').value = lines.join('\n\n');
   }
 
+  // --- CÁLCULO DE CERCANÍA ("CASI BINGO") ---
+
+  function getMissingForPattern(card, pat) {
+    if (bingoMode === '90') {
+      if (pat.type90) {
+        const rowMissing = [0, 0, 0];
+        for (let r = 0; r < 3; r++) {
+          let miss = 0;
+          for (let c = 0; c < 9; c++) {
+            if (card.rows[r][c] !== '' && !card.marked[r][c]) miss++;
+          }
+          rowMissing[r] = miss;
+        }
+        rowMissing.sort((a, b) => a - b);
+        if (pat.type90 === 'line1') return rowMissing[0];
+        if (pat.type90 === 'line2') return rowMissing[0] + rowMissing[1];
+        if (pat.type90 === 'full') return rowMissing[0] + rowMissing[1] + rowMissing[2];
+      }
+      if (pat.grid) {
+        let miss = 0;
+        for (let r = 0; r < 3; r++) {
+          for (let c = 0; c < 9; c++) {
+            if (pat.grid[r][c] && !card.marked[r][c]) miss++;
+          }
+        }
+        return miss;
+      }
+      return 999;
+    }
+
+    let miss = 0;
+    for (let r = 0; r < 5; r++) {
+      for (let c = 0; c < 5; c++) {
+        if (pat.grid && pat.grid[r][c] && !card.marked[r][c]) miss++;
+      }
+    }
+    return miss;
+  }
+
+  function getCardClosestProgress(card) {
+    const isCardEsp = card.id.toUpperCase().includes('ESP-');
+    let best = null;
+    for (const pk of activePatterns) {
+      if (card.wonPatterns.has(pk)) continue;
+      const pat = patterns[pk];
+      if (!pat) continue;
+      if (bingoMode === '75' && (isCardEsp !== Boolean(pat.isSpecial))) continue;
+      const missing = getMissingForPattern(card, pat);
+      if (best === null || missing < best.missing) {
+        best = { missing, patternName: pat.name };
+      }
+    }
+    return best;
+  }
+
   // --- MOTOR DE PARTIDA ---
 
   function startGame() {
@@ -868,13 +1005,13 @@ window.VerifierApp = (function () {
     winAuditLog = [];
     currentPage = 1;
 
-    bingoCards = parsed.map(cd => {
+    bingoCards = parsed.map((cd, idx) => {
       if (bingoMode === '90') {
-        return { id: cd.id, rows: cd.rows, marked: Array.from({ length: 3 }, () => Array(9).fill(false)), wonPatterns: new Set() };
+        return { id: cd.id, origIdx: idx, rows: cd.rows, marked: Array.from({ length: 3 }, () => Array(9).fill(false)), wonPatterns: new Set(), wasAlmost: false };
       }
       const m = Array.from({ length: 5 }, () => Array(5).fill(false));
       m[2][2] = true;
-      return { id: cd.id, rows: cd.rows, marked: m, wonPatterns: new Set() };
+      return { id: cd.id, origIdx: idx, rows: cd.rows, marked: m, wonPatterns: new Set(), wasAlmost: false };
     });
 
     enterGameView();
@@ -900,6 +1037,7 @@ window.VerifierApp = (function () {
       card.marked = Array.from({ length: rMax }, () => Array(cMax).fill(false));
       if (bingoMode === '75') card.marked[2][2] = true;
       card.wonPatterns = new Set();
+      card.wasAlmost = false;
     });
 
     const fw = document.getElementById('vb-filter-winners');
@@ -926,6 +1064,7 @@ window.VerifierApp = (function () {
     updateBoardClickUI();
     refreshMasterBoard();
     renderPatternCheckboxes();
+    renderActivePatternsBar();
     renderHistory();
     updateUndoButton();
     recalculateWins(true);
@@ -946,7 +1085,7 @@ window.VerifierApp = (function () {
       calledNumbersOrder = s.calledNumbersOrder || [];
       alertedWins = new Set(s.alertedWins || []);
       winAuditLog = s.winAuditLog || [];
-      bingoCards = s.bingoCards.map(c => {
+      bingoCards = s.bingoCards.map((c, idx) => {
         const rCount = bingoMode === '90' ? 3 : 5;
         const cCount = bingoMode === '90' ? 9 : 5;
         const m = Array.from({ length: rCount }, () => Array(cCount).fill(false));
@@ -956,7 +1095,7 @@ window.VerifierApp = (function () {
             if (calledNumbers.has(c.rows[r][col])) m[r][col] = true;
           }
         }
-        return { id: c.id, rows: c.rows, marked: m, wonPatterns: new Set(c.wonPatterns || []) };
+        return { id: c.id, origIdx: idx, rows: c.rows, marked: m, wonPatterns: new Set(c.wonPatterns || []), wasAlmost: false };
       });
       enterGameView();
     } catch (e) {}
@@ -1021,6 +1160,7 @@ window.VerifierApp = (function () {
       cb.addEventListener('change', () => {
         activePatterns = Array.from(box.querySelectorAll('.vb-pat-cb:checked')).map(x => x.value);
         savePatterns();
+        renderActivePatternsBar();
         recalculateWins();
       });
     });
@@ -1030,34 +1170,12 @@ window.VerifierApp = (function () {
   }
 
   function checkCardWin(card, pat) {
-    if (bingoMode === '90') {
-      let rowsDone = 0;
-      for (let r = 0; r < 3; r++) {
-        let ok = true;
-        for (let c = 0; c < 9; c++) {
-          if (card.rows[r][c] !== '' && !card.marked[r][c]) { ok = false; break; }
-        }
-        if (ok) rowsDone++;
-      }
-      if (pat.type90 === 'line1') return rowsDone >= 1;
-      if (pat.type90 === 'line2') return rowsDone >= 2;
-      if (pat.type90 === 'full') return rowsDone === 3;
-      if (pat.grid) {
-        for (let r = 0; r < 3; r++) {
-          for (let c = 0; c < 9; c++) if (pat.grid[r][c] && !card.marked[r][c]) return false;
-        }
-        return true;
-      }
-      return false;
-    }
-    for (let r = 0; r < 5; r++) {
-      for (let c = 0; c < 5; c++) if (pat.grid[r][c] && !card.marked[r][c]) return false;
-    }
-    return true;
+    return getMissingForPattern(card, pat) === 0;
   }
 
   function recalculateWins(silent = false, historicalWins = []) {
     const newWins = [];
+    let newlyAlmostCount = 0;
     const lastBall = calledNumbersOrder.length ? calledNumbersOrder[calledNumbersOrder.length - 1] : '-';
     const turn = calledNumbersOrder.length;
     const nowTime = new Date().toLocaleTimeString();
@@ -1083,11 +1201,32 @@ window.VerifierApp = (function () {
           }
         }
       });
+
+      const prog = getCardClosestProgress(card);
+      card._closest = prog;
+      const isNowAlmost = Boolean(prog && prog.missing === 1);
+      if (!silent && isNowAlmost && !card.wasAlmost) {
+        newlyAlmostCount++;
+      }
+      card.wasAlmost = isNowAlmost;
     });
 
     renderAllCards();
     renderWinnersList();
-    if (newWins.length) announceWinners(newWins);
+
+    if (newWins.length) {
+      playTone('bingo');
+      announceWinners(newWins);
+    } else if (!silent && newlyAlmostCount > 0) {
+      playTone('almost');
+      window.APP.toast(
+        newlyAlmostCount === 1 ? '🔥 ¡Un cartón quedó a solo 1 bola de ganar!' : `🔥 ¡${newlyAlmostCount} cartones quedaron a 1 bola de ganar!`,
+        'warning'
+      );
+    } else if (!silent) {
+      playTone('tick');
+    }
+
     if (!document.getElementById('vb-game-view').classList.contains('d-none')) saveGameState();
   }
 
@@ -1151,6 +1290,21 @@ window.VerifierApp = (function () {
       return true;
     });
 
+    // Ordenamiento por cercanía si está activo
+    if (sortClosestEnabled) {
+      filtered.sort((a, b) => {
+        const aWin = a.wonPatterns.size > 0 ? 1 : 0;
+        const bWin = b.wonPatterns.size > 0 ? 1 : 0;
+        if (aWin !== bWin) return bWin - aWin;
+        const aMiss = a._closest ? a._closest.missing : 999;
+        const bMiss = b._closest ? b._closest.missing : 999;
+        if (aMiss !== bMiss) return aMiss - bMiss;
+        return (a.origIdx || 0) - (b.origIdx || 0);
+      });
+    } else {
+      filtered.sort((a, b) => (a.origIdx || 0) - (b.origIdx || 0));
+    }
+
     const totalPages = Math.max(1, Math.ceil(filtered.length / CARDS_PER_PAGE));
     if (currentPage > totalPages) currentPage = totalPages;
     if (currentPage < 1) currentPage = 1;
@@ -1160,6 +1314,21 @@ window.VerifierApp = (function () {
     const colCls = bingoMode === '90' ? 'col-12 col-xl-6' : 'col-12 col-md-6 col-xl-4';
 
     container.innerHTML = slice.map(card => {
+      const prog = card._closest || getCardClosestProgress(card);
+      const isWinner = card.wonPatterns.size > 0;
+      const isAlmost = !isWinner && prog && prog.missing === 1;
+
+      let statusBadge = '';
+      if (isWinner) {
+        statusBadge = '<span class="vb-almost-badge bg-success text-white">🏆 ¡Bingo!</span>';
+      } else if (prog && prog.missing === 1) {
+        statusBadge = `<span class="vb-almost-badge vb-almost-hot" title="${window.API.esc(prog.patternName)}">🔥 Falta 1</span>`;
+      } else if (prog && prog.missing <= 4) {
+        statusBadge = `<span class="vb-almost-badge bg-subtle-app text-body border" title="${window.API.esc(prog.patternName)}">Faltan ${prog.missing}</span>`;
+      } else if (prog && prog.missing < 999) {
+        statusBadge = `<span class="vb-almost-badge text-muted-app" title="${window.API.esc(prog.patternName)}">-${prog.missing}</span>`;
+      }
+
       let body = '';
       if (bingoMode === '90') {
         const hdr = ['1-9','10-19','20-29','30-39','40-49','50-59','60-69','70-79','80-90'];
@@ -1190,15 +1359,20 @@ window.VerifierApp = (function () {
       }
 
       let footer = '';
-      if (card.wonPatterns.size > 0) {
+      if (isWinner) {
         const badges = Array.from(card.wonPatterns).map(pk => `<span class="badge bg-success">${window.API.esc(patterns[pk] ? patterns[pk].name : pk)}</span>`).join(' ');
         footer = `<div class="p-2 bg-success-subtle border-top d-flex flex-wrap gap-1">${badges}</div>`;
+      } else if (isAlmost && prog) {
+        footer = `<div class="px-2 py-1 bg-warning-subtle border-top text-center small fw-semibold text-warning-emphasis">A 1 bola de: ${window.API.esc(prog.patternName)}</div>`;
       }
 
       return `
         <div class="${colCls}">
-          <div class="vb-card-wrapper ${card.wonPatterns.size > 0 ? 'is-winner' : ''}">
-            <div class="text-center fw-bold py-2 bg-subtle-app border-bottom">${window.API.esc(card.id)}</div>
+          <div class="vb-card-wrapper ${isWinner ? 'is-winner' : (isAlmost ? 'is-almost' : '')}">
+            <div class="d-flex justify-content-between align-items-center px-3 py-2 bg-subtle-app border-bottom">
+              <span class="fw-bold">${window.API.esc(card.id)}</span>
+              ${statusBadge}
+            </div>
             ${body}
             ${footer}
           </div>
@@ -1367,6 +1541,7 @@ window.VerifierApp = (function () {
           activePatterns = activePatterns.filter(id => id !== patternId);
           savePatterns();
           renderPatternCheckboxes();
+          renderActivePatternsBar();
           recalculateWins();
           close();
         }
@@ -1398,6 +1573,7 @@ window.VerifierApp = (function () {
         }
         savePatterns();
         renderPatternCheckboxes();
+        renderActivePatternsBar();
         recalculateWins();
         close();
       }

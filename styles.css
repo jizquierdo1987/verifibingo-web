@@ -314,3 +314,38 @@ body.platform-shell {
 #vb-master-board.board-clickable .board-num-90:active {
   transform: scale(0.95);
 }
+/* Resaltado Casi Bingo (falta 1 bola) y chips de patrones activos */
+.vb-card-wrapper.is-almost {
+  border-color: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.32), 0 10px 22px rgba(245, 158, 11, 0.16);
+}
+
+.vb-almost-badge {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 0.2rem 0.5rem;
+  border-radius: 999px;
+}
+
+.vb-almost-hot {
+  background-color: #fef3c7;
+  color: #b45309;
+  border: 1px solid #f59e0b;
+}
+
+[data-theme="dark"] .vb-almost-hot {
+  background-color: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
+  border-color: #f59e0b;
+}
+
+.vb-active-pat-chip {
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  background: var(--brand-emerald-soft);
+  color: var(--brand-emerald-dark);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  white-space: nowrap;
+}
