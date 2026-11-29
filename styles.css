@@ -251,3 +251,35 @@ body.platform-shell {
 @media (max-width: 991.98px) {
   .vb-sticky-sidebar { position: static; max-height: none; }
 }
+
+/* Contraste reforzado en modo oscuro */
+[data-theme="dark"] {
+  --bs-body-color: #f1f5f9;
+  --bs-border-color: #253654;
+}
+
+[data-theme="dark"] .app-nav .nav-link,
+[data-theme="dark"] .app-nav .navbar-brand .text-body {
+  color: #e2e8f0 !important;
+}
+
+[data-theme="dark"] .app-nav .nav-link:hover,
+[data-theme="dark"] .app-nav .nav-link:focus {
+  color: #34d399 !important;
+}
+
+[data-theme="dark"] .badge.bg-subtle-app {
+  color: #f1f5f9 !important;
+  border-color: #334155 !important;
+}
+
+[data-theme="dark"] .btn-outline-secondary {
+  color: #cbd5e1;
+  border-color: #475569;
+}
+
+[data-theme="dark"] .btn-outline-secondary:hover {
+  color: #ffffff;
+  background-color: #334155;
+  border-color: #475569;
+}

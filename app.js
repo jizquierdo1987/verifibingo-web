@@ -9,6 +9,7 @@ window.APP = (function () {
   function applyTheme(theme) {
     const t = theme === 'dark' ? 'dark' : 'light';
     document.documentElement.setAttribute('data-theme', t);
+    document.documentElement.setAttribute('data-bs-theme', t);
     localStorage.setItem('vb_theme', t);
     const icon = document.getElementById('themeToggleIcon');
     if (icon) icon.className = t === 'dark' ? 'bi bi-sun-fill' : 'bi bi-moon-stars-fill';
