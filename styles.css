@@ -349,3 +349,16 @@ body.platform-shell {
   border: 1px solid rgba(16, 185, 129, 0.35);
   white-space: nowrap;
 }
+/* Optimización móvil para cabecera de cartones y aviso de patrones */
+@media (min-width: 992px) {
+  .vb-cards-toolbar {
+    position: sticky;
+    top: 72px;
+    z-index: 20;
+  }
+}
+
+.vb-pulse-highlight {
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.55) !important;
+  transition: box-shadow 0.3s ease;
+}

@@ -52,6 +52,7 @@ window.VerifierApp = (function () {
   let boardClickEnabled = localStorage.getItem('vb_board_click_v1') !== 'false';
   let sortClosestEnabled = localStorage.getItem('vb_sort_closest_v1') !== 'false';
   let soundEnabled = localStorage.getItem('vb_sound_v1') !== 'false';
+  let hasWarnedNoPattern = false;
   let audioCtx = null;
 
   let cloudVault = { settings: { colorHeader: '#2c5282', colorMarker: '#fbd38d' }, packs: [] };
@@ -120,6 +121,10 @@ window.VerifierApp = (function () {
     localStorage.setItem(aKey, JSON.stringify(activePatterns));
   }
 
+  function getActivePatternObjs() {
+    return activePatterns.map(k => patterns[k]).filter(Boolean);
+  }
+
   function applyColors(headerColor, markerColor) {
     const h = headerColor || '#2c5282';
     const m = markerColor || '#fbd38d';
@@ -186,7 +191,7 @@ window.VerifierApp = (function () {
     const warnDays = !isOwner && user.dias_restantes <= 5 && user.dias_restantes >= 0;
 
     root.innerHTML = `
-      <div class="container-fluid py-4 px-3 px-lg-4">
+      <div class="container-fluid py-3 py-lg-4 px-3 px-lg-4">
         <!-- VISTA CONFIGURACION -->
         <div id="vb-setup-view" class="mx-auto app-card p-4 p-md-5" style="max-width: 880px;">
           <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
@@ -293,10 +298,10 @@ window.VerifierApp = (function () {
         </div>
 
         <!-- VISTA DE JUEGO -->
-        <div id="vb-game-view" class="row g-4 d-none">
+        <div id="vb-game-view" class="row g-3 g-lg-4 d-none">
           <div class="col-lg-3">
             <div class="app-card p-3 vb-sticky-sidebar vb-scroll">
-              <div class="d-flex justify-content-between align-items-center gap-1 mb-3">
+              <div class="d-flex justify-content-between align-items-center gap-1 mb-2">
                 <div>
                   <h5 class="fw-bold mb-0">Controles</h5>
                   <span id="vb-mode-badge" class="badge bg-primary-subtle text-primary">Modo 75 Bolas</span>
@@ -311,22 +316,32 @@ window.VerifierApp = (function () {
                 </div>
               </div>
 
-              <!-- Ingresar / Deshacer / Borrar número -->
-              <div class="mb-3">
-                <div class="d-flex justify-content-between align-items-center mb-1">
-                  <label class="small fw-semibold">Cantar / Corregir</label>
-                  <span id="vb-drawn-counter" class="badge bg-primary">0/75</span>
+              <!-- Aviso cuando no hay patrones activos -->
+              <div id="vb-no-pattern-alert" class="alert alert-warning py-2 px-2 mb-2 small d-none align-items-center justify-content-between gap-2">
+                <div class="lh-sm">
+                  <i class="bi bi-exclamation-triangle-fill me-1"></i><strong>Sin patrón activo.</strong> Selecciona al menos una jugada para detectar ganadores.
                 </div>
-                <div class="input-group mb-2">
-                  <input type="number" id="vb-num-input" class="form-control text-center fw-bold fs-5" placeholder="Nº">
-                  <button type="button" id="vb-add-num-btn" class="btn custom-header-bg fw-semibold">Cantado</button>
+                <button type="button" class="btn btn-warning btn-sm py-0 px-2 fw-bold text-nowrap vb-jump-patterns">Elegir</button>
+              </div>
+
+              <!-- Ingresar / Deshacer / Borrar número (los inputs manuales se ocultan en modo Clic) -->
+              <div class="mb-2">
+                <div id="vb-manual-entry-wrap">
+                  <div class="d-flex justify-content-between align-items-center mb-1">
+                    <label class="small fw-semibold mb-0">Cantar / Corregir</label>
+                  </div>
+                  <div class="input-group mb-2">
+                    <input type="number" id="vb-num-input" class="form-control text-center fw-bold fs-5" placeholder="Nº">
+                    <button type="button" id="vb-add-num-btn" class="btn custom-header-bg fw-semibold">Cantado</button>
+                  </div>
                 </div>
-                <div class="d-flex gap-2 mb-2">
-                  <button type="button" id="vb-undo-btn" class="btn btn-outline-secondary btn-sm w-100 fw-semibold" disabled>
+                <div class="d-flex align-items-center gap-2">
+                  <button type="button" id="vb-undo-btn" class="btn btn-outline-secondary btn-sm flex-grow-1 fw-semibold" disabled>
                     <i class="bi bi-arrow-90deg-left me-1"></i>Deshacer última
                   </button>
+                  <span id="vb-drawn-counter" class="badge bg-primary py-2 px-2">0/75</span>
                 </div>
-                <div class="input-group input-group-sm">
+                <div id="vb-manual-del-wrap" class="input-group input-group-sm mt-2">
                   <input type="number" id="vb-del-input" class="form-control text-center" placeholder="Borrar Nº específico">
                   <button type="button" id="vb-del-num-btn" class="btn btn-outline-danger fw-semibold">Borrar</button>
                 </div>
@@ -338,7 +353,7 @@ window.VerifierApp = (function () {
                   <button type="button" class="btn btn-sm p-0 fw-bold text-start flex-grow-1" data-bs-toggle="collapse" data-bs-target="#vb-board-collapse">
                     PANEL PRINCIPAL
                   </button>
-                  <div class="form-check form-switch m-0 d-flex align-items-center gap-1" title="Activar o bloquear clic directo sobre las bolitas">
+                  <div class="form-check form-switch m-0 d-flex align-items-center gap-1" title="Activar clic directo sobre las bolitas (oculta el teclado manual)">
                     <input class="form-check-input m-0" type="checkbox" id="vb-board-click-toggle" ${boardClickEnabled ? 'checked' : ''} style="cursor:pointer;">
                     <label class="form-check-label text-muted-app" for="vb-board-click-toggle" style="font-size:0.7rem;cursor:pointer;">Clic</label>
                   </div>
@@ -352,7 +367,7 @@ window.VerifierApp = (function () {
               </div>
 
               <!-- Patrones -->
-              <div class="border rounded-3 mb-3 overflow-hidden">
+              <div id="vb-patterns-card" class="border rounded-3 mb-3 overflow-hidden">
                 <div class="d-flex justify-content-between align-items-center bg-subtle-app px-3 py-2">
                   <button type="button" class="btn btn-sm p-0 fw-bold text-start flex-grow-1" data-bs-toggle="collapse" data-bs-target="#vb-patterns-collapse">
                     PATRONES / PREMIOS
@@ -377,18 +392,23 @@ window.VerifierApp = (function () {
           </div>
 
           <div class="col-lg-9">
-            <div class="app-card p-3 mb-4 sticky-top" style="top: 72px; z-index: 20;">
+            <div class="app-card p-3 mb-3 vb-cards-toolbar">
               <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
-                <div class="d-flex align-items-center gap-2">
-                  <h4 class="fw-bold mb-0">Mis Cartones</h4>
-                  <span id="vb-total-badge" class="badge bg-subtle-app text-body border">0</span>
+                <div class="d-flex align-items-center justify-content-between gap-2 flex-grow-1 flex-lg-grow-0">
+                  <div class="d-flex align-items-center gap-2">
+                    <h4 class="fw-bold mb-0">Mis Cartones</h4>
+                    <span id="vb-total-badge" class="badge bg-subtle-app text-body border">0</span>
+                  </div>
+                  <button type="button" id="vb-sound-btn" class="btn btn-outline-secondary btn-sm d-lg-none" title="Activar o silenciar alertas sonoras">
+                    <i class="vb-sound-icon bi ${soundEnabled ? 'bi-volume-up-fill text-emerald' : 'bi-volume-mute-fill'}"></i>
+                  </button>
                 </div>
                 <div class="d-flex align-items-center gap-2 flex-grow-1 overflow-auto vb-scroll py-1">
                   <span class="small text-muted-app fw-semibold text-uppercase flex-shrink-0">Historial:</span>
                   <div id="vb-history" class="d-flex align-items-center gap-2"></div>
                 </div>
-                <button type="button" id="vb-sound-btn" class="btn btn-outline-secondary btn-sm flex-shrink-0" title="Activar o silenciar alertas sonoras">
-                  <i id="vb-sound-icon" class="bi ${soundEnabled ? 'bi-volume-up-fill text-emerald' : 'bi-volume-mute-fill'}"></i>
+                <button type="button" id="vb-sound-btn-desk" class="btn btn-outline-secondary btn-sm d-none d-lg-inline-flex flex-shrink-0" title="Activar o silenciar alertas sonoras">
+                  <i class="vb-sound-icon bi ${soundEnabled ? 'bi-volume-up-fill text-emerald' : 'bi-volume-mute-fill'}"></i>
                 </button>
               </div>
 
@@ -400,7 +420,7 @@ window.VerifierApp = (function () {
 
               <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 small">
                 <div class="d-flex flex-wrap align-items-center gap-2">
-                  <input type="text" id="vb-search-card" class="form-control form-control-sm" style="width: 200px;" placeholder="🔍 Buscar cartón o serie...">
+                  <input type="text" id="vb-search-card" class="form-control form-control-sm" style="width: 195px;" placeholder="🔍 Buscar cartón o serie...">
                   <label class="form-check-label d-flex align-items-center gap-1 px-2 py-1 rounded bg-subtle-app border fw-semibold" style="cursor:pointer;" title="Sube primero los ganadores y los cartones a punto de ganar">
                     <input type="checkbox" id="vb-sort-closest" class="form-check-input mt-0" ${sortClosestEnabled ? 'checked' : ''}> Más cercanos 🔥
                   </label>
@@ -408,7 +428,7 @@ window.VerifierApp = (function () {
                     <input type="checkbox" id="vb-filter-winners" class="form-check-input mt-0"> Solo Ganadores 🏆
                   </label>
                 </div>
-                <div class="d-flex align-items-center gap-2">
+                <div id="vb-pagination-wrap" class="d-flex align-items-center gap-2">
                   <button type="button" id="vb-prev-page" class="btn btn-outline-secondary btn-sm py-0">◀ Ant</button>
                   <span id="vb-page-label" class="fw-semibold text-muted-app">Pág 1 de 1</span>
                   <button type="button" id="vb-next-page" class="btn btn-outline-secondary btn-sm py-0">Sig ▶</button>
@@ -603,11 +623,41 @@ window.VerifierApp = (function () {
   function updateBoardClickUI() {
     const board = document.getElementById('vb-master-board');
     const hint = document.getElementById('vb-board-hint');
+    const manualWrap = document.getElementById('vb-manual-entry-wrap');
+    const manualDelWrap = document.getElementById('vb-manual-del-wrap');
+
     if (board) board.classList.toggle('board-clickable', boardClickEnabled);
+    if (manualWrap) manualWrap.classList.toggle('d-none', boardClickEnabled);
+    if (manualDelWrap) manualDelWrap.classList.toggle('d-none', boardClickEnabled);
     if (hint) {
       hint.textContent = boardClickEnabled
-        ? 'Toca una bola para cantarla (o desmarcarla)'
-        : 'Tablero bloqueado (solo lectura)';
+        ? 'Toca una bola para cantarla (o desmarcarla) · Apaga "Clic" para escribir'
+        : 'Tablero bloqueado (usa el teclado arriba)';
+    }
+  }
+
+  function updateNoPatternAlert() {
+    const alertBox = document.getElementById('vb-no-pattern-alert');
+    const hasPatterns = getActivePatternObjs().length > 0;
+    if (alertBox) {
+      alertBox.classList.toggle('d-none', hasPatterns);
+      alertBox.classList.toggle('d-flex', !hasPatterns);
+    }
+    if (hasPatterns) {
+      hasWarnedNoPattern = false;
+    }
+  }
+
+  function jumpToPatterns() {
+    const collapseEl = document.getElementById('vb-patterns-collapse');
+    if (collapseEl && !collapseEl.classList.contains('show')) {
+      bootstrap.Collapse.getOrCreateInstance(collapseEl).show();
+    }
+    const cardEl = document.getElementById('vb-patterns-card');
+    if (cardEl) {
+      cardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      cardEl.classList.add('vb-pulse-highlight');
+      setTimeout(() => cardEl.classList.remove('vb-pulse-highlight'), 1400);
     }
   }
 
@@ -626,13 +676,27 @@ window.VerifierApp = (function () {
 
   function renderActivePatternsBar() {
     const bar = document.getElementById('vb-active-patterns-bar');
-    if (!bar) return;
-    const activeObjs = activePatterns.map(k => patterns[k]).filter(Boolean);
-    if (!activeObjs.length) {
-      bar.innerHTML = '<span class="text-warning small fw-semibold">Ninguna jugada seleccionada</span>';
-      return;
+    const activeObjs = getActivePatternObjs();
+    if (bar) {
+      if (!activeObjs.length) {
+        bar.innerHTML = `
+          <button type="button" class="btn btn-warning btn-sm py-0 px-2 fw-bold vb-jump-patterns text-nowrap" style="font-size:0.72rem;">
+            <i class="bi bi-exclamation-triangle-fill me-1"></i>Sin patrón elegido · Seleccionar
+          </button>`;
+      } else {
+        bar.innerHTML = activeObjs.map(p => `<span class="vb-active-pat-chip">${window.API.esc(p.name)}${p.isSpecial ? ' (ESP)' : ''}</span>`).join('');
+      }
     }
-    bar.innerHTML = activeObjs.map(p => `<span class="vb-active-pat-chip">${window.API.esc(p.name)}${p.isSpecial ? ' (ESP)' : ''}</span>`).join('');
+    updateNoPatternAlert();
+  }
+
+  function toggleSound() {
+    soundEnabled = !soundEnabled;
+    localStorage.setItem('vb_sound_v1', String(soundEnabled));
+    document.querySelectorAll('.vb-sound-icon').forEach(icon => {
+      icon.className = soundEnabled ? 'vb-sound-icon bi bi-volume-up-fill text-emerald' : 'vb-sound-icon bi bi-volume-mute-fill';
+    });
+    if (soundEnabled) playTone('tick');
   }
 
   function bindGameEvents() {
@@ -642,12 +706,13 @@ window.VerifierApp = (function () {
     document.getElementById('vb-del-num-btn').addEventListener('click', handleDeleteNumber);
     document.getElementById('vb-new-round-btn').addEventListener('click', handleNewRound);
 
-    document.getElementById('vb-sound-btn').addEventListener('click', () => {
-      soundEnabled = !soundEnabled;
-      localStorage.setItem('vb_sound_v1', String(soundEnabled));
-      const icon = document.getElementById('vb-sound-icon');
-      if (icon) icon.className = soundEnabled ? 'bi bi-volume-up-fill text-emerald' : 'bi bi-volume-mute-fill';
-      if (soundEnabled) playTone('tick');
+    document.getElementById('vb-sound-btn').addEventListener('click', toggleSound);
+    document.getElementById('vb-sound-btn-desk').addEventListener('click', toggleSound);
+
+    document.getElementById('vb-game-view').addEventListener('click', (e) => {
+      if (e.target.closest('.vb-jump-patterns')) {
+        jumpToPatterns();
+      }
     });
 
     document.getElementById('vb-board-click-toggle').addEventListener('change', (e) => {
@@ -1003,6 +1068,7 @@ window.VerifierApp = (function () {
     calledNumbersOrder = [];
     alertedWins = new Set();
     winAuditLog = [];
+    hasWarnedNoPattern = false;
     currentPage = 1;
 
     bingoCards = parsed.map((cd, idx) => {
@@ -1029,6 +1095,7 @@ window.VerifierApp = (function () {
     calledNumbersOrder = [];
     alertedWins = new Set();
     winAuditLog = [];
+    hasWarnedNoPattern = false;
     currentPage = 1;
 
     const rMax = bingoMode === '90' ? 3 : 5;
@@ -1048,6 +1115,7 @@ window.VerifierApp = (function () {
     refreshMasterBoard();
     renderHistory();
     updateUndoButton();
+    renderActivePatternsBar();
     recalculateWins(true);
     saveGameState();
     window.APP.toast('Nueva ronda lista con los mismos cartones.', 'success');
@@ -1336,7 +1404,6 @@ window.VerifierApp = (function () {
       return true;
     });
 
-    // Ordenamiento por cercanía si está activo
     if (sortClosestEnabled) {
       filtered.sort((a, b) => {
         const aWin = a.wonPatterns.size > 0 ? 1 : 0;
@@ -1426,6 +1493,8 @@ window.VerifierApp = (function () {
       `;
     }).join('');
 
+    const pagWrap = document.getElementById('vb-pagination-wrap');
+    if (pagWrap) pagWrap.classList.toggle('d-none', totalPages <= 1);
     document.getElementById('vb-page-label').textContent = `Pág ${currentPage} de ${totalPages} (${filtered.length})`;
     document.getElementById('vb-prev-page').disabled = currentPage <= 1;
     document.getElementById('vb-next-page').disabled = currentPage >= totalPages;
@@ -1452,6 +1521,11 @@ window.VerifierApp = (function () {
     }
     if (calledNumbers.has(num)) {
       return window.APP.toast(`El número ${num} ya fue cantado.`, 'warning');
+    }
+
+    if (getActivePatternObjs().length === 0 && !hasWarnedNoPattern) {
+      hasWarnedNoPattern = true;
+      window.APP.toast('⚠️ No has seleccionado ningún patrón a jugar. Elige al menos uno en PATRONES / PREMIOS.', 'warning');
     }
 
     calledNumbers.add(num);
