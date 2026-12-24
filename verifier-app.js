@@ -55,6 +55,10 @@ window.VerifierApp = (function () {
   let hasWarnedNoPattern = false;
   let audioCtx = null;
 
+  let wakeLockSentinel = null;
+  let wakeLockDesired = false;
+  let globalListenersBound = false;
+
   let cloudVault = { settings: { colorHeader: '#2c5282', colorMarker: '#fbd38d' }, packs: [] };
   const sessionId = 'SES-' + Math.random().toString(36).slice(2, 8).toUpperCase();
   let accessLogged = false;
@@ -94,6 +98,82 @@ window.VerifierApp = (function () {
         playNote(1046.5, now + 0.38, 0.35, 0.14, 'triangle');
       }
     } catch (e) {}
+  }
+
+  // --- WAKE LOCK (MANTENER PANTALLA ENCENDIDA EN MÓVIL) ---
+  function updateWakeLockUI() {
+    const btn = document.getElementById('vb-wake-btn');
+    if (!btn) return;
+    const isOn = Boolean(wakeLockSentinel);
+    btn.classList.toggle('is-wake-on', isOn);
+    const icon = btn.querySelector('i');
+    if (icon) icon.className = isOn ? 'bi bi-brightness-high-fill' : 'bi bi-brightness-high';
+  }
+
+  async function requestWakeLock() {
+    if (!('wakeLock' in navigator)) return false;
+    try {
+      wakeLockSentinel = await navigator.wakeLock.request('screen');
+      wakeLockSentinel.addEventListener('release', () => {
+        wakeLockSentinel = null;
+        updateWakeLockUI();
+      });
+      updateWakeLockUI();
+      return true;
+    } catch (e) {
+      wakeLockSentinel = null;
+      updateWakeLockUI();
+      return false;
+    }
+  }
+
+  async function releaseWakeLock() {
+    wakeLockDesired = false;
+    if (wakeLockSentinel) {
+      try { await wakeLockSentinel.release(); } catch (e) {}
+      wakeLockSentinel = null;
+    }
+    updateWakeLockUI();
+  }
+
+  async function toggleWakeLock() {
+    if (!('wakeLock' in navigator)) {
+      return window.APP.toast('Tu navegador no permite bloquear el apagado automático de pantalla.', 'info');
+    }
+    if (wakeLockSentinel) {
+      await releaseWakeLock();
+      window.APP.toast('Bloqueo de pantalla restaurado a normal.', 'info');
+    } else {
+      wakeLockDesired = true;
+      const ok = await requestWakeLock();
+      if (ok) window.APP.toast('Pantalla fija activada: no se apagará durante el bingo.', 'success');
+      else {
+        wakeLockDesired = false;
+        window.APP.toast('No se pudo activar pantalla fija.', 'warning');
+      }
+    }
+  }
+
+  function bindGlobalListenersOnce() {
+    if (globalListenersBound) return;
+    globalListenersBound = true;
+
+    let scrollTick = false;
+    window.addEventListener('scroll', () => {
+      if (scrollTick) return;
+      scrollTick = true;
+      requestAnimationFrame(() => {
+        scrollTick = false;
+        syncMobileDockActiveOnScroll();
+      });
+    }, { passive: true });
+
+    document.addEventListener('visibilitychange', () => {
+      const gameView = document.getElementById('vb-game-view');
+      if (document.visibilityState === 'visible' && wakeLockDesired && gameView && !gameView.classList.contains('d-none')) {
+        requestWakeLock();
+      }
+    });
   }
 
   function cloneDefaults(mode) {
@@ -189,6 +269,7 @@ window.VerifierApp = (function () {
 
     const isOwner = user.rol === 'platform_owner';
     const warnDays = !isOwner && user.dias_restantes <= 5 && user.dias_restantes >= 0;
+    const supportsWakeLock = 'wakeLock' in navigator;
 
     root.innerHTML = `
       <div class="container-fluid py-3 py-lg-4 px-3 px-lg-4">
@@ -300,7 +381,7 @@ window.VerifierApp = (function () {
         <!-- VISTA DE JUEGO -->
         <div id="vb-game-view" class="row g-3 g-lg-4 d-none">
           <div class="col-lg-3">
-            <div class="app-card p-3 vb-sticky-sidebar vb-scroll">
+            <div id="vb-controls-card" class="app-card p-3 vb-sticky-sidebar vb-scroll">
               <div class="d-flex justify-content-between align-items-center gap-1 mb-2">
                 <div>
                   <h5 class="fw-bold mb-0">Controles</h5>
@@ -348,7 +429,7 @@ window.VerifierApp = (function () {
               </div>
 
               <!-- Panel Principal (con clic directo) -->
-              <div class="border rounded-3 mb-3 overflow-hidden">
+              <div id="vb-board-card" class="border rounded-3 mb-3 overflow-hidden">
                 <div class="d-flex justify-content-between align-items-center bg-subtle-app px-3 py-2">
                   <button type="button" class="btn btn-sm p-0 fw-bold text-start flex-grow-1" data-bs-toggle="collapse" data-bs-target="#vb-board-collapse">
                     PANEL PRINCIPAL
@@ -391,7 +472,7 @@ window.VerifierApp = (function () {
             </div>
           </div>
 
-          <div class="col-lg-9">
+          <div id="vb-cards-section" class="col-lg-9">
             <div class="app-card p-3 mb-3 vb-cards-toolbar">
               <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
                 <div class="d-flex align-items-center justify-content-between gap-2 flex-grow-1 flex-lg-grow-0">
@@ -438,20 +519,121 @@ window.VerifierApp = (function () {
 
             <div id="vb-cards-container" class="row g-3"></div>
           </div>
+
+          <!-- BARRA FLOTANTE DE SALTO RÁPIDO (SOLO MÓVIL) -->
+          <div id="vb-mobile-dock" class="vb-mobile-dock d-lg-none" role="navigation" aria-label="Navegación rápida del verificador">
+            <button type="button" class="vb-dock-btn is-active" data-jump="board">
+              <span id="vb-dock-board-badge" class="vb-dock-badge bg-danger text-white d-none"></span>
+              <i class="bi bi-grid-3x3-gap-fill"></i>
+              <span>Tablero</span>
+            </button>
+            <button type="button" class="vb-dock-btn" data-jump="patterns">
+              <span id="vb-dock-patterns-badge" class="vb-dock-badge bg-secondary text-white">0</span>
+              <i class="bi bi-ui-checks-grid"></i>
+              <span>Patrones</span>
+            </button>
+            <button type="button" class="vb-dock-btn" data-jump="cards">
+              <span id="vb-dock-cards-badge" class="vb-dock-badge bg-primary text-white">0</span>
+              <i class="bi bi-card-list"></i>
+              <span>Cartones</span>
+            </button>
+            ${supportsWakeLock ? `
+              <button type="button" id="vb-wake-btn" class="vb-dock-btn" title="Mantener pantalla encendida">
+                <i class="bi bi-brightness-high"></i>
+                <span>Pantalla</span>
+              </button>
+            ` : ''}
+          </div>
         </div>
       </div>
     `;
 
+    bindGlobalListenersOnce();
     bindSetupEvents();
     bindGameEvents();
     loadLocalColors();
     setMode('75');
     restoreGameStateIfAny();
     loadCloudVault();
+    updateWakeLockUI();
 
     if (!accessLogged) {
       accessLogged = true;
       sendTelemetry('ACCESO_APP', 'Abrió VerifiBingo Web');
+    }
+  }
+
+  function scrollToElementWithOffset(el) {
+    if (!el) return;
+    const navH = document.getElementById('app-navbar')?.offsetHeight || 64;
+    const top = el.getBoundingClientRect().top + window.scrollY - navH - 10;
+    window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+  }
+
+  function setDockActive(targetName) {
+    const dock = document.getElementById('vb-mobile-dock');
+    if (!dock) return;
+    dock.querySelectorAll('.vb-dock-btn[data-jump]').forEach(btn => {
+      btn.classList.toggle('is-active', btn.dataset.jump === targetName);
+    });
+  }
+
+  function syncMobileDockActiveOnScroll() {
+    const dock = document.getElementById('vb-mobile-dock');
+    const gameView = document.getElementById('vb-game-view');
+    if (!dock || !gameView || gameView.classList.contains('d-none')) return;
+    if (window.innerWidth >= 992) return;
+
+    const navH = (document.getElementById('app-navbar')?.offsetHeight || 64) + 40;
+    const cardsEl = document.getElementById('vb-cards-section');
+    const patternsEl = document.getElementById('vb-patterns-card');
+
+    if (cardsEl && cardsEl.getBoundingClientRect().top <= navH + 80) {
+      setDockActive('cards');
+    } else if (patternsEl && patternsEl.getBoundingClientRect().top <= navH + 80) {
+      setDockActive('patterns');
+    } else {
+      setDockActive('board');
+    }
+  }
+
+  function updateMobileDockBadges() {
+    const boardBadge = document.getElementById('vb-dock-board-badge');
+    const patBadge = document.getElementById('vb-dock-patterns-badge');
+    const cardsBadge = document.getElementById('vb-dock-cards-badge');
+    if (!boardBadge || !patBadge || !cardsBadge) return;
+
+    // 1. Última bola cantada en Tablero
+    if (calledNumbersOrder.length > 0) {
+      boardBadge.textContent = calledNumbersOrder[calledNumbersOrder.length - 1];
+      boardBadge.classList.remove('d-none');
+    } else {
+      boardBadge.classList.add('d-none');
+    }
+
+    // 2. Patrones activos o alerta sin patrón
+    const patCount = getActivePatternObjs().length;
+    if (patCount === 0) {
+      patBadge.textContent = '!';
+      patBadge.className = 'vb-dock-badge bg-warning text-dark';
+    } else {
+      patBadge.textContent = String(patCount);
+      patBadge.className = 'vb-dock-badge bg-success text-white';
+    }
+
+    // 3. Estado de Cartones (Ganadores > Casi Bingo > Total)
+    const winnersCount = bingoCards.filter(c => c.wonPatterns.size > 0).length;
+    const almostCount = bingoCards.filter(c => c.wonPatterns.size === 0 && c._closest && c._closest.missing === 1).length;
+
+    if (winnersCount > 0) {
+      cardsBadge.textContent = `🏆${winnersCount}`;
+      cardsBadge.className = 'vb-dock-badge bg-success text-white';
+    } else if (almostCount > 0) {
+      cardsBadge.textContent = `🔥${almostCount}`;
+      cardsBadge.className = 'vb-dock-badge bg-warning text-dark';
+    } else {
+      cardsBadge.textContent = String(bingoCards.length);
+      cardsBadge.className = 'vb-dock-badge bg-primary text-white';
     }
   }
 
@@ -646,6 +828,7 @@ window.VerifierApp = (function () {
     if (hasPatterns) {
       hasWarnedNoPattern = false;
     }
+    updateMobileDockBadges();
   }
 
   function jumpToPatterns() {
@@ -655,10 +838,27 @@ window.VerifierApp = (function () {
     }
     const cardEl = document.getElementById('vb-patterns-card');
     if (cardEl) {
-      cardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      scrollToElementWithOffset(cardEl);
+      setDockActive('patterns');
       cardEl.classList.add('vb-pulse-highlight');
       setTimeout(() => cardEl.classList.remove('vb-pulse-highlight'), 1400);
     }
+  }
+
+  function jumpToBoard() {
+    const collapseEl = document.getElementById('vb-board-collapse');
+    if (collapseEl && !collapseEl.classList.contains('show')) {
+      bootstrap.Collapse.getOrCreateInstance(collapseEl).show();
+    }
+    const el = document.getElementById('vb-controls-card');
+    scrollToElementWithOffset(el);
+    setDockActive('board');
+  }
+
+  function jumpToCards() {
+    const el = document.getElementById('vb-cards-section');
+    scrollToElementWithOffset(el);
+    setDockActive('cards');
   }
 
   function updateUndoButton() {
@@ -709,6 +909,21 @@ window.VerifierApp = (function () {
     document.getElementById('vb-sound-btn').addEventListener('click', toggleSound);
     document.getElementById('vb-sound-btn-desk').addEventListener('click', toggleSound);
 
+    const wakeBtn = document.getElementById('vb-wake-btn');
+    if (wakeBtn) wakeBtn.addEventListener('click', toggleWakeLock);
+
+    const dock = document.getElementById('vb-mobile-dock');
+    if (dock) {
+      dock.addEventListener('click', (e) => {
+        const btn = e.target.closest('.vb-dock-btn[data-jump]');
+        if (!btn) return;
+        const target = btn.dataset.jump;
+        if (target === 'board') jumpToBoard();
+        else if (target === 'patterns') jumpToPatterns();
+        else if (target === 'cards') jumpToCards();
+      });
+    }
+
     document.getElementById('vb-game-view').addEventListener('click', (e) => {
       if (e.target.closest('.vb-jump-patterns')) {
         jumpToPatterns();
@@ -743,6 +958,7 @@ window.VerifierApp = (function () {
 
     document.getElementById('vb-reset-btn').addEventListener('click', () => {
       if (!confirm('¿Salir de la partida y volver a la pantalla inicial para cargar otros cartones?')) return;
+      releaseWakeLock();
       document.getElementById('vb-game-view').classList.add('d-none');
       document.getElementById('vb-setup-view').classList.remove('d-none');
       clearInput();
@@ -763,8 +979,8 @@ window.VerifierApp = (function () {
     document.getElementById('vb-download-txt').addEventListener('click', downloadAuditTxt);
     document.getElementById('vb-search-card').addEventListener('input', () => { currentPage = 1; renderAllCards(); });
     document.getElementById('vb-filter-winners').addEventListener('change', () => { currentPage = 1; renderAllCards(); });
-    document.getElementById('vb-prev-page').addEventListener('click', () => { currentPage--; renderAllCards(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
-    document.getElementById('vb-next-page').addEventListener('click', () => { currentPage++; renderAllCards(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+    document.getElementById('vb-prev-page').addEventListener('click', () => { currentPage--; renderAllCards(); jumpToCards(); });
+    document.getElementById('vb-next-page').addEventListener('click', () => { currentPage++; renderAllCards(); jumpToCards(); });
   }
 
   // --- PARSEO Y VALIDACIÓN (75 Y 90 BOLAS) ---
@@ -1136,6 +1352,7 @@ window.VerifierApp = (function () {
     renderHistory();
     updateUndoButton();
     recalculateWins(true);
+    setDockActive('board');
 
     document.getElementById('vb-setup-view').classList.add('d-none');
     document.getElementById('vb-game-view').classList.remove('d-none');
@@ -1281,6 +1498,7 @@ window.VerifierApp = (function () {
 
     renderAllCards();
     renderWinnersList();
+    updateMobileDockBadges();
 
     if (newWins.length) {
       playTone('bingo');
@@ -1388,6 +1606,7 @@ window.VerifierApp = (function () {
         document.getElementById('vb-search-card').value = el.dataset.cid;
         currentPage = 1;
         renderAllCards();
+        jumpToCards();
       });
     });
   }
