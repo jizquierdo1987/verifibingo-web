@@ -434,3 +434,16 @@ body.platform-shell {
   border-radius: 999px;
   line-height: 1.2;
 }
+
+/* Contraste de botones de modalidad (75 vs 90 bolas) en tema claro y oscuro */
+.vb-mode-btn.active {
+  background-color: var(--brand-emerald) !important;
+  border-color: var(--brand-emerald) !important;
+  color: #ffffff !important;
+  box-shadow: 0 6px 16px rgba(16, 185, 129, 0.25);
+}
+
+.vb-mode-btn.active .text-muted-app,
+.btn-outline-primary.active .text-muted-app {
+  color: rgba(255, 255, 255, 0.92) !important;
+}

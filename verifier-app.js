@@ -63,6 +63,68 @@ window.VerifierApp = (function () {
   const sessionId = 'SES-' + Math.random().toString(36).slice(2, 8).toUpperCase();
   let accessLogged = false;
 
+  // --- MODALES UX PERSONALIZADOS (REEMPLAZAN confirm() / prompt() DEL NAVEGADOR) ---
+  function showConfirmModal(title, messageHtml, confirmLabel, confirmCls, onConfirm) {
+    window.APP.showModal(title, `<div class="small lh-base">${messageHtml}</div>`, [
+      { label: 'Cancelar', cls: 'btn-outline-secondary', dismiss: true },
+      {
+        label: confirmLabel || 'Confirmar',
+        cls: confirmCls || 'btn-emerald fw-bold',
+        onClick: (close) => {
+          close();
+          if (typeof onConfirm === 'function') onConfirm();
+        }
+      }
+    ]);
+  }
+
+  function showPromptModal(title, labelText, defaultValue, confirmLabel, onSubmit) {
+    const body = `
+      <form id="vbPromptForm">
+        <label for="vbPromptInput" class="form-label small fw-semibold">${window.API.esc(labelText)}</label>
+        <input type="text" id="vbPromptInput" class="form-control" value="${window.API.esc(defaultValue || '')}" maxlength="80" placeholder="Ej: Bingo Viernes 75 Bolas" required>
+      </form>
+    `;
+    window.APP.showModal(title, body, [
+      { label: 'Cancelar', cls: 'btn-outline-secondary', dismiss: true },
+      {
+        label: confirmLabel || 'Guardar',
+        cls: 'btn-emerald fw-bold',
+        onClick: (close) => {
+          const inp = document.getElementById('vbPromptInput');
+          const val = (inp ? inp.value : '').trim();
+          if (!val) {
+            if (inp) inp.focus();
+            return window.APP.toast('Ingresa un nombre válido.', 'warning');
+          }
+          close();
+          if (typeof onSubmit === 'function') onSubmit(val);
+        }
+      }
+    ]);
+    setTimeout(() => {
+      const inp = document.getElementById('vbPromptInput');
+      if (inp) { inp.focus(); inp.select(); }
+      const form = document.getElementById('vbPromptForm');
+      if (form) {
+        form.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const btn = document.querySelector('#liteModalFooter .btn-emerald');
+          if (btn) btn.click();
+        });
+      }
+    }, 180);
+  }
+
+  function shuffleArray(arr) {
+    const copy = arr.slice();
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  }
+
   // --- AUDIO SINTÉTICO (WEB AUDIO API) ---
   function playTone(type) {
     if (!soundEnabled) return;
@@ -297,13 +359,13 @@ window.VerifierApp = (function () {
           <!-- Selector Modalidad -->
           <div class="row g-3 mb-4">
             <div class="col-sm-6">
-              <button type="button" id="vb-mode-75" class="btn w-100 p-3 text-center border-2">
+              <button type="button" id="vb-mode-75" class="btn vb-mode-btn w-100 p-3 text-center border-2">
                 <div class="fw-bold fs-6">🎱 Bingo 75 Bolas</div>
                 <div class="small text-muted-app">Matriz 5×5 (Normal y Figuras ESP-)</div>
               </button>
             </div>
             <div class="col-sm-6">
-              <button type="button" id="vb-mode-90" class="btn w-100 p-3 text-center border-2">
+              <button type="button" id="vb-mode-90" class="btn vb-mode-btn w-100 p-3 text-center border-2">
                 <div class="fw-bold fs-6">🎯 Bingo 90 Bolas</div>
                 <div class="small text-muted-app">Matriz 3×9 (15 números por cartón)</div>
               </button>
@@ -346,6 +408,9 @@ window.VerifierApp = (function () {
                 <input type="file" id="vb-json-file" accept=".json" class="d-none">
                 <button type="button" id="vb-btn-import-json" class="btn btn-emerald btn-sm fw-semibold">
                   <i class="bi bi-filetype-json me-1"></i>Importar JSON
+                </button>
+                <button type="button" id="vb-btn-gen75" class="btn btn-outline-primary btn-sm fw-semibold">
+                  <i class="bi bi-dice-5 me-1"></i>Generar Prueba (6 Cartones)
                 </button>
                 <button type="button" id="vb-btn-gen90" class="btn btn-outline-primary btn-sm fw-semibold d-none">
                   <i class="bi bi-dice-5 me-1"></i>Generar Serie (6 Cartones)
@@ -603,7 +668,6 @@ window.VerifierApp = (function () {
     const cardsBadge = document.getElementById('vb-dock-cards-badge');
     if (!boardBadge || !patBadge || !cardsBadge) return;
 
-    // 1. Última bola cantada en Tablero
     if (calledNumbersOrder.length > 0) {
       boardBadge.textContent = calledNumbersOrder[calledNumbersOrder.length - 1];
       boardBadge.classList.remove('d-none');
@@ -611,7 +675,6 @@ window.VerifierApp = (function () {
       boardBadge.classList.add('d-none');
     }
 
-    // 2. Patrones activos o alerta sin patrón
     const patCount = getActivePatternObjs().length;
     if (patCount === 0) {
       patBadge.textContent = '!';
@@ -621,7 +684,6 @@ window.VerifierApp = (function () {
       patBadge.className = 'vb-dock-badge bg-success text-white';
     }
 
-    // 3. Estado de Cartones (Ganadores > Casi Bingo > Total)
     const winnersCount = bingoCards.filter(c => c.wonPatterns.size > 0).length;
     const almostCount = bingoCards.filter(c => c.wonPatterns.size === 0 && c._closest && c._closest.missing === 1).length;
 
@@ -674,7 +736,7 @@ window.VerifierApp = (function () {
         <button type="button" class="btn btn-outline-secondary vb-load-pack" data-pack-id="${window.API.esc(p.id)}">
           <i class="bi bi-folder2-open me-1"></i>${window.API.esc(p.name)} (${p.count} · ${p.mode}B)
         </button>
-        <button type="button" class="btn btn-outline-danger vb-del-pack" data-pack-id="${window.API.esc(p.id)}" title="Eliminar">×</button>
+        <button type="button" class="btn btn-outline-danger vb-del-pack" data-pack-id="${window.API.esc(p.id)}" data-pack-name="${window.API.esc(p.name)}" title="Eliminar">×</button>
       </div>
     `).join('');
 
@@ -702,16 +764,25 @@ window.VerifierApp = (function () {
     });
 
     box.querySelectorAll('.vb-del-pack').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        if (!confirm('¿Eliminar este paquete guardado de la nube?')) return;
-        try {
-          await window.API.call('vault_delete_pack', { id: btn.dataset.packId });
-          cloudVault.packs = cloudVault.packs.filter(x => x.id !== btn.dataset.packId);
-          renderCloudPacks();
-          window.APP.toast('Paquete eliminado.', 'info');
-        } catch (err) {
-          window.APP.toast(err.message, 'danger');
-        }
+      btn.addEventListener('click', () => {
+        const packId = btn.dataset.packId;
+        const packName = btn.dataset.packName || 'este paquete';
+        showConfirmModal(
+          'Eliminar paquete de la nube',
+          `¿Deseas eliminar definitivamente <strong>${window.API.esc(packName)}</strong> de tu bóveda?`,
+          'Sí, eliminar',
+          'btn-danger fw-bold',
+          async () => {
+            try {
+              await window.API.call('vault_delete_pack', { id: packId });
+              cloudVault.packs = cloudVault.packs.filter(x => x.id !== packId);
+              renderCloudPacks();
+              window.APP.toast('Paquete eliminado.', 'info');
+            } catch (err) {
+              window.APP.toast(err.message, 'danger');
+            }
+          }
+        );
       });
     });
   }
@@ -722,23 +793,26 @@ window.VerifierApp = (function () {
     const b90 = document.getElementById('vb-mode-90');
     const i75 = document.getElementById('vb-inst-75');
     const i90 = document.getElementById('vb-inst-90');
+    const g75 = document.getElementById('vb-btn-gen75');
     const g90 = document.getElementById('vb-btn-gen90');
     const ta = document.getElementById('vb-card-input');
     if (!b75) return;
 
     if (bingoMode === '90') {
-      b90.className = 'btn w-100 p-3 text-center border-2 btn-outline-primary active';
-      b75.className = 'btn w-100 p-3 text-center border-2 btn-outline-secondary';
+      b90.className = 'btn vb-mode-btn w-100 p-3 text-center border-2 active';
+      b75.className = 'btn vb-mode-btn w-100 p-3 text-center border-2 btn-outline-secondary';
       i75.classList.add('d-none');
       i90.classList.remove('d-none');
-      g90.classList.remove('d-none');
+      if (g75) g75.classList.add('d-none');
+      if (g90) g90.classList.remove('d-none');
       ta.placeholder = '#C90-01: 3,X,22,35,X,51,X,74,X, X,14,X,38,42,X,65,X,82, 7,19,X,X,49,X,68,X,90';
     } else {
-      b75.className = 'btn w-100 p-3 text-center border-2 btn-outline-primary active';
-      b90.className = 'btn w-100 p-3 text-center border-2 btn-outline-secondary';
+      b75.className = 'btn vb-mode-btn w-100 p-3 text-center border-2 active';
+      b90.className = 'btn vb-mode-btn w-100 p-3 text-center border-2 btn-outline-secondary';
       i90.classList.add('d-none');
       i75.classList.remove('d-none');
-      g90.classList.add('d-none');
+      if (g75) g75.classList.remove('d-none');
+      if (g90) g90.classList.add('d-none');
       ta.placeholder = '#0273157: 15,26,43,48,61, 13,27,37,53,73, 11,29,Free,46,68, 10,18,45,56,67, 4,25,44,59,75\n\n#ESP-01: X,X,X,X,X, X,23,44,50,X, X,25,Free,60,X, X,20,35,59,X, X,24,38,48,63';
     }
     loadPatterns();
@@ -764,6 +838,7 @@ window.VerifierApp = (function () {
     document.getElementById('vb-json-remove').addEventListener('click', clearInput);
     document.getElementById('vb-btn-import-json').addEventListener('click', () => document.getElementById('vb-json-file').click());
     document.getElementById('vb-json-file').addEventListener('change', handleJsonUpload);
+    document.getElementById('vb-btn-gen75').addEventListener('click', generateValid75Sample);
     document.getElementById('vb-btn-gen90').addEventListener('click', generateValid90Series);
 
     const hPick = document.getElementById('vb-color-header');
@@ -780,7 +855,7 @@ window.VerifierApp = (function () {
       }
     });
 
-    document.getElementById('vb-save-pack-btn').addEventListener('click', async () => {
+    document.getElementById('vb-save-pack-btn').addEventListener('click', () => {
       let cards;
       try {
         cards = getPreparedCards();
@@ -788,15 +863,22 @@ window.VerifierApp = (function () {
         return window.APP.showModal('Corrige tus cartones', err.message);
       }
       if (!cards.length) return window.APP.toast('Primero pega o importa cartones para guardarlos.', 'warning');
-      const name = prompt('Nombre para este paquete en la nube:', currentEventName || 'Mis Cartones');
-      if (!name || !name.trim()) return;
-      try {
-        await window.API.call('vault_save_pack', { name: name.trim(), mode: bingoMode, cards: cards });
-        window.APP.toast('Paquete guardado en tu bóveda.', 'success');
-        await loadCloudVault();
-      } catch (err) {
-        window.APP.toast(err.message, 'danger');
-      }
+
+      showPromptModal(
+        'Guardar lote en tu nube',
+        'Escribe un nombre para identificar este paquete:',
+        currentEventName && currentEventName !== 'Partida Manual' ? currentEventName : `Lote ${bingoMode} Bolas`,
+        'Guardar paquete',
+        async (packName) => {
+          try {
+            await window.API.call('vault_save_pack', { name: packName, mode: bingoMode, cards: cards });
+            window.APP.toast('Paquete guardado en tu bóveda.', 'success');
+            await loadCloudVault();
+          } catch (err) {
+            window.APP.toast(err.message, 'danger');
+          }
+        }
+      );
     });
 
     document.getElementById('vb-start-btn').addEventListener('click', startGame);
@@ -957,22 +1039,38 @@ window.VerifierApp = (function () {
     });
 
     document.getElementById('vb-reset-btn').addEventListener('click', () => {
-      if (!confirm('¿Salir de la partida y volver a la pantalla inicial para cargar otros cartones?')) return;
-      releaseWakeLock();
-      document.getElementById('vb-game-view').classList.add('d-none');
-      document.getElementById('vb-setup-view').classList.remove('d-none');
-      clearInput();
-      clearGameState();
+      showConfirmModal(
+        'Volver a la pantalla inicial',
+        '¿Deseas salir de la partida actual para cargar otros cartones o cambiar de modalidad? <br><span class="text-muted-app">Se limpiará el avance de esta mesa.</span>',
+        'Salir al inicio',
+        'btn-danger fw-bold',
+        () => {
+          releaseWakeLock();
+          document.getElementById('vb-game-view').classList.add('d-none');
+          document.getElementById('vb-setup-view').classList.remove('d-none');
+          clearInput();
+          clearGameState();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      );
     });
 
     document.getElementById('vb-restore-patterns').addEventListener('click', () => {
-      if (!confirm('¿Restaurar los patrones originales de esta modalidad?')) return;
-      patterns = cloneDefaults(bingoMode);
-      activePatterns = bingoMode === '90' ? ['90-1-linea', '90-bingo'] : ['carton-lleno'];
-      savePatterns();
-      renderPatternCheckboxes();
-      renderActivePatternsBar();
-      recalculateWins();
+      showConfirmModal(
+        'Restaurar patrones originales',
+        '¿Restaurar la lista predeterminada de jugadas para esta modalidad? <br><span class="text-muted-app">Se eliminarán las jugadas personalizadas que hayas creado.</span>',
+        'Sí, restaurar',
+        'btn-warning fw-bold',
+        () => {
+          patterns = cloneDefaults(bingoMode);
+          activePatterns = bingoMode === '90' ? ['90-1-linea', '90-bingo'] : ['carton-lleno'];
+          savePatterns();
+          renderPatternCheckboxes();
+          renderActivePatternsBar();
+          recalculateWins(true);
+          window.APP.toast('Patrones restaurados.', 'info');
+        }
+      );
     });
 
     document.getElementById('vb-new-pattern-btn').addEventListener('click', () => openPatternModal(null));
@@ -1180,38 +1278,90 @@ window.VerifierApp = (function () {
     return out;
   }
 
+  // --- GENERADOR DE CARTONES DE PRUEBA (75 BOLAS: 6 CARTONES VÁLIDOS) ---
+  function generateValid75Sample() {
+    clearInput();
+    const prefix = Math.floor(100 + Math.random() * 900);
+    const lines = [];
+
+    for (let i = 0; i < 6; i++) {
+      const cols = [];
+      for (let c = 0; c < 5; c++) {
+        const min = c * 15 + 1;
+        const pool = [];
+        for (let n = min; n < min + 15; n++) pool.push(n);
+        cols.push(shuffleArray(pool).slice(0, 5));
+      }
+      const rows = [];
+      for (let r = 0; r < 5; r++) {
+        const row = [];
+        for (let c = 0; c < 5; c++) {
+          row.push(r === 2 && c === 2 ? 'Free' : cols[c][r]);
+        }
+        rows.push(row.join(','));
+      }
+      lines.push(`#P75-${prefix}${i + 1}: ${rows.join(', ')}`);
+    }
+
+    currentEventName = `Prueba 75 Bolas (${prefix})`;
+    document.getElementById('vb-card-input').value = lines.join('\n\n');
+    window.APP.toast('6 cartones de prueba (75 bolas) generados.', 'success');
+  }
+
+  // --- GENERADOR EXACTO DE SERIE VÁLIDA (90 BOLAS: 6 CARTONES / 90 NÚMEROS EXACTOS) ---
   function generateValid90Series() {
     clearInput();
-    const baseMasks = [
-      [[1,1,0,1,0,1,0,1,0],[1,0,1,1,0,0,1,0,1],[0,1,1,0,1,0,1,1,0]],
-      [[0,1,1,0,1,0,1,1,0],[1,1,0,1,0,1,0,1,0],[1,0,1,1,0,0,1,0,1]],
-      [[1,0,1,1,0,0,1,0,1],[0,1,1,0,1,0,1,1,0],[1,1,0,1,0,1,0,1,0]],
-      [[0,1,0,1,0,1,0,1,1],[1,0,1,0,0,1,1,0,1],[0,1,1,0,1,0,1,1,0]],
-      [[1,0,1,0,1,1,0,1,0],[0,1,1,0,1,0,1,0,1],[1,0,0,1,0,1,1,0,1]],
-      [[0,1,0,1,1,0,1,0,1],[1,0,1,0,1,1,0,1,0],[1,0,1,1,0,0,1,1,0]]
+
+    // Cada tarjeta tiene 3 columnas de 1 número y 6 columnas de 2 números (= 15 números).
+    // Suma por columna en la serie completa: [9, 10, 10, 10, 10, 10, 10, 10, 11] = 90 bolas exactas.
+    const singleColsByCard = [
+      [0, 1, 2],
+      [0, 3, 4],
+      [0, 5, 6],
+      [1, 4, 7],
+      [2, 5, 8],
+      [3, 6, 7]
     ];
+
     const colPools = [];
     for (let c = 0; c < 9; c++) {
       const [min, max] = getCol90Range(c);
       const nums = [];
       for (let n = min; n <= max; n++) nums.push(n);
-      nums.sort(() => Math.random() - 0.5);
-      colPools.push(nums);
+      colPools.push(shuffleArray(nums));
     }
+
     const prefix = Math.floor(100 + Math.random() * 900);
     const lines = [];
+
     for (let i = 0; i < 6; i++) {
-      const mask = baseMasks[i];
+      const singleSet = new Set(singleColsByCard[i]);
+      const singleCols = shuffleArray(singleColsByCard[i]);
+      const doubleCols = shuffleArray([0, 1, 2, 3, 4, 5, 6, 7, 8].filter(c => !singleSet.has(c)));
+
       const grid = Array.from({ length: 3 }, () => Array(9).fill('X'));
-      for (let c = 0; c < 9; c++) {
-        const rowsWith = [];
-        for (let r = 0; r < 3; r++) if (mask[r][c] === 1) rowsWith.push(r);
-        const picked = rowsWith.map(() => colPools[c].pop()).sort((a, b) => a - b);
-        rowsWith.forEach((rIdx, k) => { grid[rIdx][c] = picked[k]; });
-      }
+
+      // 3 columnas simples -> 1 número en cada fila
+      const singleRows = shuffleArray([0, 1, 2]);
+      singleCols.forEach((c, idx) => {
+        grid[singleRows[idx]][c] = colPools[c].pop();
+      });
+
+      // 6 columnas dobles -> 4 números adicionales en cada fila (total exacto: 5 por fila)
+      const rowPairs = shuffleArray([[0, 1], [0, 1], [0, 2], [0, 2], [1, 2], [1, 2]]);
+      doubleCols.forEach((c, idx) => {
+        const pair = rowPairs[idx];
+        const picked = [colPools[c].pop(), colPools[c].pop()].sort((a, b) => a - b);
+        grid[pair[0]][c] = picked[0];
+        grid[pair[1]][c] = picked[1];
+      });
+
       lines.push(`#C90-${prefix}${i + 1}: ${grid.map(r => r.join(',')).join(', ')}`);
     }
+
+    currentEventName = `Serie 90 Bolas (${prefix})`;
     document.getElementById('vb-card-input').value = lines.join('\n\n');
+    window.APP.toast('Serie válida de 6 cartones (90 bolas) generada.', 'success');
   }
 
   // --- CÁLCULO DE CERCANÍA ("CASI BINGO") ---
@@ -1305,37 +1455,43 @@ window.VerifierApp = (function () {
     if (!calledNumbersOrder.length) {
       return window.APP.toast('El tablero ya está limpio para iniciar la ronda.', 'info');
     }
-    if (!confirm('¿Iniciar una nueva ronda? Se limpiarán las bolas cantadas y premios, conservando tus cartones y patrones actuales.')) return;
+    showConfirmModal(
+      'Iniciar nueva ronda',
+      'Se limpiarán todas las bolas cantadas, el historial y los ganadores. <br><strong>Tus cartones cargados y jugadas seleccionadas se conservarán intactos.</strong>',
+      'Iniciar nueva ronda',
+      'btn-emerald fw-bold',
+      () => {
+        calledNumbers = new Set();
+        calledNumbersOrder = [];
+        alertedWins = new Set();
+        winAuditLog = [];
+        hasWarnedNoPattern = false;
+        currentPage = 1;
 
-    calledNumbers = new Set();
-    calledNumbersOrder = [];
-    alertedWins = new Set();
-    winAuditLog = [];
-    hasWarnedNoPattern = false;
-    currentPage = 1;
+        const rMax = bingoMode === '90' ? 3 : 5;
+        const cMax = bingoMode === '90' ? 9 : 5;
+        bingoCards.forEach(card => {
+          card.marked = Array.from({ length: rMax }, () => Array(cMax).fill(false));
+          if (bingoMode === '75') card.marked[2][2] = true;
+          card.wonPatterns = new Set();
+          card.wasAlmost = false;
+        });
 
-    const rMax = bingoMode === '90' ? 3 : 5;
-    const cMax = bingoMode === '90' ? 9 : 5;
-    bingoCards.forEach(card => {
-      card.marked = Array.from({ length: rMax }, () => Array(cMax).fill(false));
-      if (bingoMode === '75') card.marked[2][2] = true;
-      card.wonPatterns = new Set();
-      card.wasAlmost = false;
-    });
+        const fw = document.getElementById('vb-filter-winners');
+        if (fw) fw.checked = false;
 
-    const fw = document.getElementById('vb-filter-winners');
-    if (fw) fw.checked = false;
-
-    const maxBalls = bingoMode === '90' ? 90 : 75;
-    document.getElementById('vb-drawn-counter').textContent = `0/${maxBalls}`;
-    refreshMasterBoard();
-    renderHistory();
-    updateUndoButton();
-    renderActivePatternsBar();
-    recalculateWins(true);
-    saveGameState();
-    window.APP.toast('Nueva ronda lista con los mismos cartones.', 'success');
-    sendTelemetry('NUEVA_RONDA', `Evento: ${currentEventName} | Modo: ${bingoMode}B | Cartones: ${bingoCards.length}`);
+        const maxBalls = bingoMode === '90' ? 90 : 75;
+        document.getElementById('vb-drawn-counter').textContent = `0/${maxBalls}`;
+        refreshMasterBoard();
+        renderHistory();
+        updateUndoButton();
+        renderActivePatternsBar();
+        recalculateWins(true);
+        saveGameState();
+        window.APP.toast('Nueva ronda lista con los mismos cartones.', 'success');
+        sendTelemetry('NUEVA_RONDA', `Evento: ${currentEventName} | Modo: ${bingoMode}B | Cartones: ${bingoCards.length}`);
+      }
+    );
   }
 
   function enterGameView() {
@@ -1793,10 +1949,7 @@ window.VerifierApp = (function () {
     removeNumber(num, false);
   }
 
-  function removeNumber(num, skipConfirm) {
-    if (!calledNumbers.has(num)) return window.APP.toast(`El número ${num} no ha sido cantado.`, 'warning');
-    if (!skipConfirm && !confirm(`¿Desmarcar y eliminar el número ${num} del historial?`)) return;
-
+  function performRemoveNumber(num) {
     const histWins = bingoCards.map(c => Array.from(c.wonPatterns));
     calledNumbers.delete(num);
     calledNumbersOrder = calledNumbersOrder.filter(n => n !== num);
@@ -1823,6 +1976,24 @@ window.VerifierApp = (function () {
     recalculateWins(true, histWins);
     winAuditLog = winAuditLog.filter(entry => alertedWins.has(entry.winKey));
     saveGameState();
+  }
+
+  function removeNumber(num, skipConfirm) {
+    if (!calledNumbers.has(num)) return window.APP.toast(`El número ${num} no ha sido cantado.`, 'warning');
+    if (skipConfirm) {
+      performRemoveNumber(num);
+      return;
+    }
+    showConfirmModal(
+      'Desmarcar bola',
+      `¿Deseas quitar la bola <strong>${num}</strong> del tablero y recalcular tus cartones?`,
+      `Quitar bola ${num}`,
+      'btn-danger fw-bold',
+      () => {
+        performRemoveNumber(num);
+        window.APP.toast(`Bola ${num} eliminada del historial.`, 'info');
+      }
+    );
   }
 
   // --- EDITOR DE PATRONES EN MODAL ---
@@ -1874,15 +2045,22 @@ window.VerifierApp = (function () {
       buttons.push({
         label: 'Eliminar',
         cls: 'btn-outline-danger me-auto',
-        onClick: (close) => {
-          if (!confirm('¿Eliminar esta jugada?')) return;
-          delete patterns[patternId];
-          activePatterns = activePatterns.filter(id => id !== patternId);
-          savePatterns();
-          renderPatternCheckboxes();
-          renderActivePatternsBar();
-          recalculateWins();
-          close();
+        onClick: () => {
+          showConfirmModal(
+            'Eliminar jugada',
+            `¿Seguro que deseas eliminar la jugada <strong>${window.API.esc(existing.name)}</strong>?`,
+            'Sí, eliminar',
+            'btn-danger fw-bold',
+            () => {
+              delete patterns[patternId];
+              activePatterns = activePatterns.filter(id => id !== patternId);
+              savePatterns();
+              renderPatternCheckboxes();
+              renderActivePatternsBar();
+              recalculateWins(true);
+              window.APP.toast('Jugada eliminada.', 'info');
+            }
+          );
         }
       });
     }
