@@ -9,6 +9,7 @@ window.ViewsPublic = (function () {
   function renderLanding(root) {
     const waUrl = getWhatsappUrl();
     const user = window.API.getUser();
+    const blogUrl = window.APP_CONFIG.BLOG_GUIDE_URL || 'https://blog.appnexo.dev/2026/03/lleva-tus-sorteos-al-siguiente-nivel.html';
 
     root.innerHTML = `
       <section id="inicio" class="py-5">
