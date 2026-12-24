@@ -2,6 +2,20 @@ window.ViewsAdmin = (function () {
   let state = null;
   let activeTab = 'licencias';
 
+  function showConfirmModal(title, messageHtml, confirmLabel, confirmCls, onConfirm) {
+    window.APP.showModal(title, `<div class="small lh-base">${messageHtml}</div>`, [
+      { label: 'Cancelar', cls: 'btn-outline-secondary', dismiss: true },
+      {
+        label: confirmLabel || 'Confirmar',
+        cls: confirmCls || 'btn-emerald fw-bold',
+        onClick: (close) => {
+          close();
+          if (typeof onConfirm === 'function') onConfirm();
+        }
+      }
+    ]);
+  }
+
   async function render(root) {
     const user = window.API.getUser();
     if (!user || user.rol !== 'platform_owner') {
@@ -158,6 +172,23 @@ window.ViewsAdmin = (function () {
       </div>
     `;
 
+    const executeQuickAction = async (btn, mail, act) => {
+      btn.disabled = true;
+      try {
+        const res = await window.API.call('admin_quick_action', { correo: mail, accion: act });
+        state = res.dashboard;
+        if (res.tempPassword) {
+          showTempPassModal(mail, res.tempPassword, '');
+        } else {
+          window.APP.toast('Licencia actualizada.', 'success');
+        }
+        drawDashboard(document.getElementById('adm-content'));
+      } catch (err) {
+        window.APP.toast(err.message, 'danger');
+        btn.disabled = false;
+      }
+    };
+
     const drawRows = (filter = '') => {
       const q = filter.toLowerCase();
       const list = (state.users || []).filter(u => !q || u.nombre.toLowerCase().includes(q) || u.correo.toLowerCase().includes(q));
@@ -183,10 +214,10 @@ window.ViewsAdmin = (function () {
             <td>${badge}</td>
             <td class="text-end text-nowrap">
               ${!isOwner ? `
-                <button class="btn btn-success btn-sm py-0 px-2 adm-qa" data-mail="${window.API.esc(u.correo)}" data-act="renovar_mes">+1M</button>
-                <button class="btn btn-primary btn-sm py-0 px-2 adm-qa" data-mail="${window.API.esc(u.correo)}" data-act="renovar_anio">+1A</button>
-                <button class="btn btn-outline-secondary btn-sm py-0 px-2 adm-qa" data-mail="${window.API.esc(u.correo)}" data-act="reset_password" title="Generar nueva clave temporal">🔑</button>
-                <button class="btn btn-outline-danger btn-sm py-0 px-2 adm-qa" data-mail="${window.API.esc(u.correo)}" data-act="vencer">Cortar</button>
+                <button class="btn btn-success btn-sm py-0 px-2 adm-qa" data-mail="${window.API.esc(u.correo)}" data-name="${window.API.esc(u.nombre)}" data-act="renovar_mes" title="Sumar 1 mes">+1M</button>
+                <button class="btn btn-primary btn-sm py-0 px-2 adm-qa" data-mail="${window.API.esc(u.correo)}" data-name="${window.API.esc(u.nombre)}" data-act="renovar_anio" title="Sumar 1 año">+1A</button>
+                <button class="btn btn-outline-secondary btn-sm py-0 px-2 adm-qa" data-mail="${window.API.esc(u.correo)}" data-name="${window.API.esc(u.nombre)}" data-act="reset_password" title="Generar nueva clave temporal">🔑</button>
+                <button class="btn btn-outline-danger btn-sm py-0 px-2 adm-qa" data-mail="${window.API.esc(u.correo)}" data-name="${window.API.esc(u.nombre)}" data-act="vencer" title="Suspender licencia">Cortar</button>
               ` : '<span class="text-muted-app fst-italic">Cuenta Maestra</span>'}
             </td>
           </tr>
@@ -194,24 +225,34 @@ window.ViewsAdmin = (function () {
       }).join('');
 
       tbody.querySelectorAll('.adm-qa').forEach(btn => {
-        btn.addEventListener('click', async () => {
+        btn.addEventListener('click', () => {
           const mail = btn.dataset.mail;
+          const name = btn.dataset.name || mail;
           const act = btn.dataset.act;
-          if (act === 'vencer' && !confirm(`¿Suspender acceso a ${mail}?`)) return;
-          btn.disabled = true;
-          try {
-            const res = await window.API.call('admin_quick_action', { correo: mail, accion: act });
-            state = res.dashboard;
-            if (res.tempPassword) {
-              showTempPassModal(mail, res.tempPassword, '');
-            } else {
-              window.APP.toast('Licencia actualizada.', 'success');
-            }
-            drawDashboard(document.getElementById('adm-content'));
-          } catch (err) {
-            window.APP.toast(err.message, 'danger');
-            btn.disabled = false;
+
+          if (act === 'vencer') {
+            showConfirmModal(
+              'Suspender licencia',
+              `¿Seguro que deseas cortar el acceso de <strong>${window.API.esc(name)}</strong> (<code>${window.API.esc(mail)}</code>)?<br><span class="text-muted-app">Sus sesiones activas se cerrarán de inmediato.</span>`,
+              'Sí, cortar acceso',
+              'btn-danger fw-bold',
+              () => executeQuickAction(btn, mail, act)
+            );
+            return;
           }
+
+          if (act === 'reset_password') {
+            showConfirmModal(
+              'Generar nueva clave temporal',
+              `¿Restablecer la contraseña de <strong>${window.API.esc(name)}</strong> (<code>${window.API.esc(mail)}</code>)?<br><span class="text-muted-app">Su clave anterior dejará de funcionar y se cerrarán sus sesiones activas.</span>`,
+              'Generar nueva clave',
+              'btn-warning fw-bold',
+              () => executeQuickAction(btn, mail, act)
+            );
+            return;
+          }
+
+          executeQuickAction(btn, mail, act);
         });
       });
     };
@@ -223,10 +264,11 @@ window.ViewsAdmin = (function () {
     document.getElementById('admSaveUserForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const btn = document.getElementById('admSaveUserBtn');
+      const mail = document.getElementById('admCorreo').value.trim();
       btn.disabled = true;
       try {
         const res = await window.API.call('admin_save_user', {
-          correo: document.getElementById('admCorreo').value.trim(),
+          correo: mail,
           nombre: document.getElementById('admNombre').value.trim(),
           whatsapp: document.getElementById('admWa').value.trim(),
           tiempoMeses: document.getElementById('admMeses').value,
@@ -234,7 +276,7 @@ window.ViewsAdmin = (function () {
         });
         state = res.dashboard;
         if (res.tempPassword) {
-          showTempPassModal(document.getElementById('admCorreo').value.trim(), res.tempPassword, '');
+          showTempPassModal(mail, res.tempPassword, '');
         } else {
           window.APP.toast('Cliente actualizado correctamente.', 'success');
         }
@@ -291,8 +333,8 @@ window.ViewsAdmin = (function () {
                   <td><span class="badge ${s.estado === 'Pendiente' ? 'bg-warning text-dark' : (s.estado === 'Aprobada' ? 'bg-success' : 'bg-secondary')}">${window.API.esc(s.estado)}</span></td>
                   <td class="text-end text-nowrap">
                     ${s.estado === 'Pendiente' ? `
-                      <button class="btn btn-emerald btn-sm py-0 px-2 adm-sol-act" data-id="${window.API.esc(s.solicitud_id)}" data-plan="${window.API.esc(s.plan_deseado)}" data-dec="aprobar">Aprobar</button>
-                      <button class="btn btn-outline-danger btn-sm py-0 px-2 adm-sol-act" data-id="${window.API.esc(s.solicitud_id)}" data-dec="rechazar">Rechazar</button>
+                      <button class="btn btn-emerald btn-sm py-0 px-2 adm-sol-act" data-id="${window.API.esc(s.solicitud_id)}" data-name="${window.API.esc(s.nombre)}" data-mail="${window.API.esc(s.correo)}" data-plan="${window.API.esc(s.plan_deseado)}" data-dec="aprobar">Aprobar</button>
+                      <button class="btn btn-outline-danger btn-sm py-0 px-2 adm-sol-act" data-id="${window.API.esc(s.solicitud_id)}" data-name="${window.API.esc(s.nombre)}" data-mail="${window.API.esc(s.correo)}" data-plan="${window.API.esc(s.plan_deseado)}" data-dec="rechazar">Rechazar</button>
                     ` : '-'}
                   </td>
                 </tr>
@@ -304,19 +346,31 @@ window.ViewsAdmin = (function () {
     `;
 
     panel.querySelectorAll('.adm-sol-act').forEach(btn => {
-      btn.addEventListener('click', async () => {
+      btn.addEventListener('click', () => {
         const id = btn.dataset.id;
         const dec = btn.dataset.dec;
+        const name = btn.dataset.name || id;
+        const mail = btn.dataset.mail || '';
         const plan = btn.dataset.plan || 'Mensual';
         const defaultMonths = plan === 'Anual' ? 12 : (plan === 'Trimestral' ? 3 : 1);
 
         if (dec === 'rechazar') {
-          if (!confirm(`¿Rechazar solicitud ${id}?`)) return;
-          try {
-            const res = await window.API.call('admin_process_solicitud', { solicitud_id: id, decision: 'rechazar' });
-            state = res.dashboard;
-            drawDashboard(document.getElementById('adm-content'));
-          } catch (err) { window.APP.toast(err.message, 'danger'); }
+          showConfirmModal(
+            `Rechazar solicitud ${id}`,
+            `¿Deseas marcar como rechazada la solicitud de <strong>${window.API.esc(name)}</strong>${mail ? ` (<code>${window.API.esc(mail)}</code>)` : ''}?`,
+            'Sí, rechazar',
+            'btn-danger fw-bold',
+            async () => {
+              try {
+                const res = await window.API.call('admin_process_solicitud', { solicitud_id: id, decision: 'rechazar' });
+                state = res.dashboard;
+                window.APP.toast(`Solicitud ${id} rechazada.`, 'info');
+                drawDashboard(document.getElementById('adm-content'));
+              } catch (err) {
+                window.APP.toast(err.message, 'danger');
+              }
+            }
+          );
           return;
         }
 
@@ -353,11 +407,13 @@ window.ViewsAdmin = (function () {
                   maxDispositivos: document.getElementById('apMaxDev').value,
                   enviarCorreo: document.getElementById('apSendMail').checked
                 });
-                close();
                 state = res.dashboard;
                 drawDashboard(document.getElementById('adm-content'));
                 if (res.tempPassword || res.waWelcomeUrl) {
-                  showTempPassModal('Cliente activado', res.tempPassword || '(Usuario ya tenía clave)', res.waWelcomeUrl);
+                  showTempPassModal(mail || 'Cliente activado', res.tempPassword || '(Usuario ya tenía clave)', res.waWelcomeUrl);
+                } else {
+                  close();
+                  window.APP.toast(`Solicitud ${id} aprobada.`, 'success');
                 }
               } catch (err) {
                 window.APP.toast(err.message, 'danger');
@@ -413,7 +469,7 @@ window.ViewsAdmin = (function () {
             <form id="cfgWaForm">
               <div class="mb-3">
                 <label class="form-label small fw-semibold">Número WhatsApp (solo dígitos con código de país)</label>
-                <input type="text" id="cfgWaNum" class="form-control" value="${window.API.esc(cfg.whatsapp_comercial || '')}" placeholder="593999999999">
+                <input type="text" id="cfgWaNum" class="form-control" value="${window.API.esc(cfg.whatsapp_comercial || '')}" placeholder="593996782515">
               </div>
               <div class="mb-3">
                 <label class="form-label small fw-semibold">Mensaje predeterminado</label>
