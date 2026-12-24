@@ -4,5 +4,6 @@ window.APP_CONFIG = {
   BRAND_SUBTITLE: 'AppNexo · Verificador Pro',
   WHATSAPP_FALLBACK: '593996782515',
   WHATSAPP_DEFAULT_MSG: 'Hola, deseo consultar los planes Mensual y Anual de VerifiBingo.',
+  BLOG_GUIDE_URL: 'https://blog.appnexo.dev/2026/03/lleva-tus-sorteos-al-siguiente-nivel.html',
   INACTIVITY_MINUTES: 15
 };

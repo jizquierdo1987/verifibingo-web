@@ -92,6 +92,7 @@ window.APP = (function () {
               <li class="nav-item"><a class="nav-link" href="/#funciones">Funciones</a></li>
               <li class="nav-item"><a class="nav-link" href="/#planes">Planes</a></li>
               <li class="nav-item"><a class="nav-link" href="/#solicitar">Solicitar</a></li>
+              <li class="nav-item"><a class="nav-link" href="${window.API.esc(window.APP_CONFIG.BLOG_GUIDE_URL)}" target="_blank" rel="noopener"><i class="bi bi-journal-text me-1"></i>Guía</a></li>
               <li class="nav-item ms-lg-2">
                 <a class="btn btn-outline-secondary btn-sm fw-bold px-3" href="/login" data-nav>
                   <i class="bi bi-person-circle me-1"></i>Ingresar
@@ -101,6 +102,7 @@ window.APP = (function () {
               <li class="nav-item"><a class="nav-link" href="/app" data-nav><i class="bi bi-grid-3x3-gap me-1"></i>Verificador</a></li>
               ${user.rol === 'platform_owner' ? `<li class="nav-item"><a class="nav-link" href="/admin" data-nav><i class="bi bi-speedometer2 me-1"></i>Admin</a></li>` : ''}
               <li class="nav-item"><a class="nav-link" href="/seguridad" data-nav><i class="bi bi-shield-check me-1"></i>Seguridad</a></li>
+              <li class="nav-item"><a class="nav-link" href="${window.API.esc(window.APP_CONFIG.BLOG_GUIDE_URL)}" target="_blank" rel="noopener"><i class="bi bi-journal-text me-1"></i>Guía / Prompts</a></li>
               <li class="nav-item ms-lg-2">
                 <button type="button" id="navLogoutBtn" class="btn btn-outline-danger btn-sm fw-semibold">
                   <i class="bi bi-box-arrow-right me-1"></i>Salir

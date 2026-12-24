@@ -120,7 +120,29 @@ window.ViewsPublic = (function () {
           </div>
         </div>
       </section>
-
+      <section id="guia" class="py-5 border-top">
+        <div class="container">
+          <div class="app-card p-4 p-md-5">
+            <div class="row align-items-center g-4">
+              <div class="col-lg-8">
+                <span class="hero-badge mb-2"><i class="bi bi-book-half"></i> Guía de uso y Prompts IA</span>
+                <h3 class="fw-bold mb-2">¿Tienes tus cartones en fotos o quieres ver cómo funciona paso a paso?</h3>
+                <p class="small text-muted-app mb-0">
+                  En nuestra guía oficial encontrarás el video demostrativo y los <strong>Prompts Maestros</strong> listos para copiar y extraer tus cartones de 75 o 90 bolas desde imágenes usando IA en segundos.
+                </p>
+              </div>
+              <div class="col-lg-4 d-flex flex-column gap-2">
+                <a href="${window.API.esc(blogUrl)}" target="_blank" rel="noopener" class="btn btn-emerald fw-bold py-2">
+                  <i class="bi bi-journal-richtext me-2"></i>Ver Guía y Prompts IA
+                </a>
+                <a href="${window.API.esc(blogUrl)}#prompts-ia" target="_blank" rel="noopener" class="btn btn-outline-secondary btn-sm fw-semibold">
+                  <i class="bi bi-robot me-1"></i>Ir directo a los Prompts OCR
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
       <section id="planes" class="py-5 border-top">
         <div class="container">
           <div class="text-center mb-5">
